@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Твоя напоминалка</string>
+    <color name="paper">#FCF8F3</color>
+    <color name="ink">#302431</color>
+    <color name="plum">#622C53</color>
+    <style name="ReminderTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:colorAccent">@color/plum</item>
+        <item name="android:colorPrimary">@color/plum</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

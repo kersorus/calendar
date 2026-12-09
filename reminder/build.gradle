@@ -1,0 +1,30 @@
+plugins {
+    id "com.android.application" version "8.8.2"
+}
+
+android {
+    namespace "com.kersorus.reminder"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.kersorus.reminder"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+        testInstrumentationRunner "android.test.InstrumentationTestRunner"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+    // The device supplies the platform JUnit runner. Only the test APK needs its stubs.
+    androidTestCompileOnly fileTree("${android.sdkDirectory}/platforms/android-${android.compileSdk}/optional") {
+        include "android.test.base.jar", "android.test.runner.jar"
+    }
+}

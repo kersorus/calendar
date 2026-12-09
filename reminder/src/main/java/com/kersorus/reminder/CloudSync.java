@@ -25,7 +25,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -51,13 +50,14 @@ final class CloudSync {
 
     static void connect(Context c, String name) {
         state(c).edit().putString("account", name).putString("session", UUID.randomUUID().toString())
-                .remove("error").remove("last").apply();
+                .remove("error").remove("last").remove("synced").apply();
         schedulePeriodic(c);
         changed(c);
     }
 
     static void disconnect(Context c) {
-        state(c).edit().remove("account").remove("session").remove("error").remove("last").apply();
+        state(c).edit().remove("account").remove("session").remove("error").remove("last")
+                .remove("dirty").remove("synced").apply();
         JobScheduler jobs = c.getSystemService(JobScheduler.class);
         jobs.cancel(CHANGED);
         jobs.cancel(PERIODIC);
@@ -80,19 +80,30 @@ final class CloudSync {
                 .schedule(job(c, CHANGED).setMinimumLatency(2500).build());
     }
 
+    static void edited(Context c) {
+        if (account(c).isEmpty()) return;
+        state(c).edit().putString("dirty", UUID.randomUUID().toString()).apply();
+        changed(c);
+    }
+
     static String status(Context c) {
         SharedPreferences state = state(c);
         long last = state.getLong("last", 0);
         String time = last == 0 ? "Первая синхронизация ожидается" : "Последняя синхронизация · "
                 + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Labels.RU).format(new Date(last));
         String error = state.getString("error", "");
+        if (last > 0 && !state.getString("dirty", "").equals(state.getString("synced", "")))
+            time += "\nЕсть изменения для отправки.";
         return error.isEmpty() ? time : time + "\n" + error;
     }
 
     static void apply(Context c, List<JSONArray> rows) throws Exception {
-        Set<Long> affected = CalendarStore.get(c).merge(rows);
-        for (long id : affected) ReminderReceiver.clearVisible(c, id);
-        if (!affected.isEmpty()) {
+        CalendarStore.MergeResult result = CalendarStore.get(c).merge(rows);
+        for (long id : result.editedEvents) ReminderReceiver.clearVisible(c, id);
+        result.completedDates.forEach((id, dates) -> {
+            for (long day : dates) ReminderReceiver.clearDate(c, id, java.time.LocalDate.ofEpochDay(day));
+        });
+        if (result.changed) {
             ReminderReceiver.refreshVisibleTitles(c);
             ReminderReceiver.arm(c);
             state(c).edit().putString("updated", UUID.randomUUID().toString()).apply();
@@ -142,12 +153,13 @@ final class CloudSync {
                 apply(c, edits);
             }
             if (inactive.getAsBoolean()) return true;
+            String generation = prefs.getString("dirty", "");
             byte[] merged = store.snapshot();
             if (merged.length > CalendarExchange.LIMIT) throw new IOException("Копия больше 16 МБ");
             if (own != null || !CalendarExchange.parse(merged).isEmpty()) drive.write(name, own, merged);
             if (!inactive.getAsBoolean()) {
-                prefs.edit().putLong("last", System.currentTimeMillis()).remove("error").apply();
-                if (!Arrays.equals(merged, store.snapshot())) changed(c);
+                prefs.edit().putLong("last", System.currentTimeMillis()).putString("synced", generation).remove("error").apply();
+                if (!generation.equals(prefs.getString("dirty", "")) || !Arrays.equals(merged, store.snapshot())) changed(c);
             }
             return true;
         } catch (Exception e) {

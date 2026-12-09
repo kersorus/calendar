@@ -106,8 +106,8 @@ public final class ReminderReceiver extends BroadcastReceiver {
 
     static void setDone(Context context, long id, LocalDate day, boolean done) {
         CalendarStore.get(context).setDone(id, day, done);
-        CloudSync.changed(context);
-        context.getSystemService(NotificationManager.class).cancel(tag(id, day), 1);
+        CloudSync.edited(context);
+        clearDate(context, id, day);
         arm(context);
     }
 
@@ -119,6 +119,10 @@ public final class ReminderReceiver extends BroadcastReceiver {
                 manager.cancel(notification.getTag(), notification.getId());
             }
         }
+    }
+
+    static void clearDate(Context context, long id, LocalDate day) {
+        context.getSystemService(NotificationManager.class).cancel(tag(id, day), 1);
     }
 
     static void updateOptions(Context context) {

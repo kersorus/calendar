@@ -88,9 +88,8 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
             assertFillsWindow(editor);
             TextView label = (TextView)named(editor, "Название");
             assertTrue("Labels must be bold", label.getTypeface().isBold());
-            EditText name = (EditText) require(editor, view -> view instanceof EditText
-                    && "Например, полить цветы".contentEquals(((EditText) view).getHint() == null
-                    ? "" : ((EditText) view).getHint()));
+            EditText name = editor.findViewById(label.getLabelFor());
+            assertNotNull(name);
             name.setText(title);
             named(editor, "Указать время окончания").performClick();
             ((Spinner) require(editor, view -> "Периодичность".contentEquals(description(view)))).setSelection(2);
@@ -307,6 +306,18 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
             assertTrue(ReminderOptions.dark(context));
             assertTrue(Color.luminance(dark.surface) < 0.1);
             assertTrue(Color.luminance(dark.ink) > 0.65);
+            await(() -> {
+                Bitmap screen = getInstrumentation().getUiAutomation().takeScreenshot();
+                if (screen == null) return false;
+                try {
+                    int bright = 0;
+                    int top = dark.root.getPaddingTop();
+                    for (int y = 0; y < top; y += 3)
+                        for (int x = 0; x < screen.getWidth(); x += 3)
+                            if (Color.luminance(screen.getPixel(x, y)) > 0.35) bright++;
+                    return bright > 15;
+                } finally { screen.recycle(); }
+            }, 5000);
             screenshot("settings-dark");
             // Verify that the optional sign-in enters Android's account picker and that cancellation is harmless.
             Intent pickerIntent = android.accounts.AccountManager.newChooseAccountIntent(null, null,
@@ -339,7 +350,9 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
             long second = tablet.save(new Event(0, "Витамины", day, 660, -1, 1, 0, Labels.COLORS[1]));
             byte[] tabletEdits = tablet.snapshot();
             tablet.merge(CalendarExchange.parse(phone.snapshot()));
-            phone.merge(CalendarExchange.parse(tabletEdits));
+            CalendarStore.MergeResult applied = phone.merge(CalendarExchange.parse(tabletEdits));
+            assertFalse(applied.editedEvents.contains(id));
+            assertEquals(java.util.Collections.singleton(day.toEpochDay()), applied.completedDates.get(id));
             assertTrue(java.util.Arrays.equals(phone.snapshot(), tablet.snapshot()));
             assertEquals(2, phone.all().size());
             assertEquals("Полив утром", tablet.find(other).title);
@@ -376,8 +389,15 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
             assertTrue(label.getTypeface().isBold());
             assertTrue(repeat.getHeight() >= editor.dp(48));
             View field = require(editor, v -> "Интервал в днях".contentEquals(description(v)));
-            field.requestRectangleOnScreen(new Rect(0, 0, field.getWidth(), field.getHeight()), true);
+            android.widget.ScrollView viewport = (android.widget.ScrollView)require(editor,
+                    view -> view instanceof android.widget.ScrollView);
+            Rect bounds = new Rect(0, 0, field.getWidth(), field.getHeight());
+            viewport.offsetDescendantRectToMyCoords(field, bounds);
+            viewport.scrollTo(0, bounds.centerY() - viewport.getHeight() / 2);
             assertTrue(field.getWidth() > 0);
+            Rect visible = new Rect();
+            assertTrue(field.getGlobalVisibleRect(visible));
+            assertEquals(field.getHeight(), visible.height());
             assertTrue(named(editor, "Сохранить").getGlobalVisibleRect(new Rect()));
         });
         getInstrumentation().waitForIdleSync();

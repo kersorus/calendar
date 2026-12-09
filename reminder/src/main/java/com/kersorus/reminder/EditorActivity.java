@@ -106,7 +106,7 @@ public final class EditorActivity extends Screen {
         name.setId(View.generateViewId());
         nameLabel.setLabelFor(name.getId());
         name.setSingleLine(true);
-        name.setHint("Например, полить цветы");
+        name.setHint("Полить цветы");
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(180)});
         group.addView(name);
         group = section(form, "Расписание");
@@ -294,7 +294,7 @@ public final class EditorActivity extends Screen {
 
     void chooseCustomColor(int choice, String label) {
         CalendarStore.get(this).saveColor(choice, label);
-        CloudSync.changed(this);
+        CloudSync.edited(this);
         color = choice;
         drawColors();
     }
@@ -368,7 +368,7 @@ public final class EditorActivity extends Screen {
         }
         long saved = CalendarStore.get(this).save(event);
         if (saved == 0) { finish(); return; }
-        CloudSync.changed(this);
+        CloudSync.edited(this);
         if (id != 0) ReminderReceiver.clearVisible(this, id);
         ReminderReceiver.refreshVisibleTitles(this);
         ReminderReceiver.arm(this);
@@ -390,7 +390,7 @@ public final class EditorActivity extends Screen {
         new AlertDialog.Builder(this).setMessage(message).setNegativeButton("Отмена", null)
                 .setPositiveButton("Удалить", (dialog, which) -> {
                     CalendarStore.get(this).remove(id);
-                    CloudSync.changed(this);
+                    CloudSync.edited(this);
                     ReminderReceiver.clearVisible(this, id);
                     ReminderReceiver.refreshVisibleTitles(this);
                     ReminderReceiver.arm(this);

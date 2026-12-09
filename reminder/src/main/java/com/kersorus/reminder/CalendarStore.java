@@ -278,14 +278,22 @@ final class CalendarStore extends SQLiteOpenHelper {
         }
     }
 
+    static final class MergeResult {
+        final Set<Long> editedEvents = new HashSet<>();
+        final Map<Long, Set<Long>> completedDates = new HashMap<>();
+        boolean changed;
+    }
+
     // Incoming edits and the associated reminder schedule become visible together.
-    Set<Long> merge(List<JSONArray> rows) throws JSONException {
+    MergeResult merge(List<JSONArray> rows) throws JSONException {
+        MergeResult changes = new MergeResult();
         Set<Long> affected = new HashSet<>();
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
             for (JSONArray row : rows) {
                 if (!CalendarExchange.accept(db, row)) continue;
+                changes.changed = true;
                 String key = row.getString(1);
                 int kind = row.getInt(0);
                 if (kind == CalendarExchange.COLOR) {
@@ -296,8 +304,15 @@ final class CalendarStore extends SQLiteOpenHelper {
                 Event old = byKey(db, key);
                 if (old != null) affected.add(old.id);
                 if (kind == CalendarExchange.MARK) {
-                    if (old != null) CalendarExchange.applyMark(db, old.id, row.getLong(2), row.getBoolean(5));
+                    if (old != null) {
+                        long day = row.getLong(2);
+                        boolean done = row.getBoolean(5);
+                        CalendarExchange.applyMark(db, old.id, day, done);
+                        if (done) changes.completedDates.computeIfAbsent(old.id, unused -> new HashSet<>()).add(day);
+                        else if (changes.completedDates.containsKey(old.id)) changes.completedDates.get(old.id).remove(day);
+                    }
                 } else if (row.isNull(5)) {
+                    if (old != null) changes.editedEvents.add(old.id);
                     db.delete("events", "sync_key=?", new String[]{key});
                 } else {
                     Event event = CalendarExchange.decodeEvent(row.getJSONArray(5));
@@ -308,6 +323,7 @@ final class CalendarStore extends SQLiteOpenHelper {
                         affected.add(id);
                         CalendarExchange.applyMarks(db, key, id);
                     } else {
+                        changes.editedEvents.add(old.id);
                         db.update("events", values, "sync_key=?", new String[]{key});
                         if (old.start != event.start) db.execSQL("UPDATE progress SET sent=0 WHERE event=? AND day>=?",
                                 new Object[]{old.id, LocalDate.now().toEpochDay()});
@@ -324,7 +340,7 @@ final class CalendarStore extends SQLiteOpenHelper {
                 }
             }
             db.setTransactionSuccessful();
-            return affected;
+            return changes;
         } finally {
             db.endTransaction();
         }

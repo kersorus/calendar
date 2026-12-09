@@ -100,7 +100,7 @@ public final class SettingsActivity extends Screen {
         action(files, "Восстановить из файла", () -> chooseFile(false));
         LinearLayout about = section(form, null);
         action(about, "Конфиденциальность", () -> new AlertDialog.Builder(this).setTitle("Конфиденциальность")
-                .setMessage("События, заметки и отметки хранятся на телефоне. Если вы подключите Google, приложение передаст их и палитру в закрытую папку вашего Google Диска. Доступ выдаётся только к данным этого приложения.\n\n"
+                .setMessage("События, заметки и отметки хранятся на телефоне. Если включена системная резервная копия Android, в неё входят календарь и настройки. Если вы подключите Google Диск здесь, приложение также передаст события, отметки и палитру в свою закрытую папку в вашем Диске.\n\n"
                         + "Отключить синхронизацию можно здесь. Чтобы удалить облачную копию, отключите все устройства и удалите скрытые данные приложения в настройках Google Диска. Файлами ручного экспорта управляете вы.")
                 .setPositiveButton("Закрыть", null).show());
         String support = getString(R.string.support_url);
@@ -234,7 +234,7 @@ public final class SettingsActivity extends Screen {
                 } else {
                     byte[] data = CalendarExchange.read(app.getContentResolver().openInputStream(uri));
                     CloudSync.apply(app, CalendarExchange.parse(data));
-                    CloudSync.changed(app);
+                    CloudSync.edited(app);
                     result = "Копия объединена с календарём";
                 }
             } catch (Exception e) {

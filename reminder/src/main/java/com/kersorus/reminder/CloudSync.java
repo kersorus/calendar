@@ -6,6 +6,7 @@ import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
 import com.google.android.gms.auth.api.identity.AuthorizationResult;
@@ -86,15 +87,33 @@ final class CloudSync {
         changed(c);
     }
 
+    private enum Problem {
+        PERMISSION(R.string.sync_permission), NETWORK(R.string.sync_network),
+        DENIED(R.string.sync_denied), FORMAT(R.string.sync_format);
+
+        final int text;
+        Problem(int text) { this.text = text; }
+
+        static int fromStorage(Context context, String value) {
+            for (Problem problem : values()) if (value.equals(problem.name())) return problem.text;
+            // Version 1.2 stored the Russian message itself in this preference.
+            Configuration config = new Configuration();
+            config.setLocale(java.util.Locale.forLanguageTag("ru"));
+            Context oldLanguage = context.createConfigurationContext(config);
+            for (Problem problem : values()) if (value.equals(oldLanguage.getString(problem.text))) return problem.text;
+            return R.string.sync_network;
+        }
+    }
+
     static String status(Context c) {
         SharedPreferences state = state(c);
         long last = state.getLong("last", 0);
-        String time = last == 0 ? "Первая синхронизация ожидается" : "Последняя синхронизация · "
-                + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Labels.RU).format(new Date(last));
-        String error = state.getString("error", "");
+        String time = last == 0 ? c.getString(R.string.first_sync_pending) : c.getString(R.string.last_sync,
+                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Labels.locale(c)).format(new Date(last)));
         if (last > 0 && !state.getString("dirty", "").equals(state.getString("synced", "")))
-            time += "\nЕсть изменения для отправки.";
-        return error.isEmpty() ? time : time + "\n" + error;
+            time += "\n" + c.getString(R.string.pending_changes);
+        String error = state.getString("error", "");
+        return error.isEmpty() ? time : time + "\n" + c.getString(Problem.fromStorage(c, error));
     }
 
     static void apply(Context c, List<JSONArray> rows) throws Exception {
@@ -134,7 +153,7 @@ final class CloudSync {
             AuthorizationResult result = Tasks.await(Identity.getAuthorizationClient(c).authorize(access(account)), 35, TimeUnit.SECONDS);
             token = result.getAccessToken();
             if (result.hasResolution() || token == null) {
-                if (!inactive.getAsBoolean()) prefs.edit().putString("error", "Подтвердите доступ к Google Диску в настройках.").apply();
+                if (!inactive.getAsBoolean()) prefs.edit().putString("error", Problem.PERMISSION.name()).apply();
                 return true;
             }
             DriveCalendar drive = new DriveCalendar(token);
@@ -164,17 +183,17 @@ final class CloudSync {
             return true;
         } catch (Exception e) {
             if (inactive.getAsBoolean()) return true;
-            String message = "Не удалось синхронизировать. Проверьте подключение к интернету.";
+            Problem problem = Problem.NETWORK;
             if (e instanceof DriveCalendar.HttpFailure) {
                 int status = ((DriveCalendar.HttpFailure)e).status;
                 if (status == 401 && token != null) Identity.getAuthorizationClient(c)
                         .clearToken(ClearTokenRequest.builder().setToken(token).build());
                 if (status == 401 || status == 403)
-                    message = "Google Диск отказал в доступе. Проверьте разрешение и настройки Drive API.";
+                    problem = Problem.DENIED;
             } else if (e instanceof org.json.JSONException) {
-                message = "У облачной копии неизвестный формат. Сохраните локальную копию в файл.";
+                problem = Problem.FORMAT;
             }
-            prefs.edit().putString("error", message).apply();
+            prefs.edit().putString("error", problem.name()).apply();
             return false;
         }
     }

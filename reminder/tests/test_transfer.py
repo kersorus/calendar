@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import transfer_v1 as transfer
 
 
-def check_in_place(previous_apk, new_apk):
+def check_in_place(previous_apk, sync_apk, new_apk):
     adb = transfer.adb
     adb("install", "-g", previous_apk)
     transfer.launch()
@@ -27,6 +27,14 @@ def check_in_place(previous_apk, new_apk):
             db.commit()
         transfer.app_shell("cd databases && rm -f reminders.db-wal reminders.db-shm reminders.db-journal "
                            "&& cat > reminders.db", data=original.read_bytes())
+        adb("install", "-r", "-g", sync_apk)
+        transfer.launch()
+        adb("shell", "am", "force-stop", transfer.PACKAGE)
+        intermediate = directory / "v12"
+        intermediate.mkdir()
+        with closing(sqlite3.connect(transfer.snapshot(intermediate))) as db:
+            before = list(db.execute("SELECT * FROM edits ORDER BY kind,k,day"))
+            assert len(before) == 3
         adb("install", "-r", "-g", new_apk)
         transfer.launch()
         adb("shell", "am", "force-stop", transfer.PACKAGE)
@@ -37,12 +45,12 @@ def check_in_place(previous_apk, new_apk):
             assert db.execute("SELECT title,last_day,meal,note FROM events").fetchone() == ("Полив", 20100, 2, "С кухни")
             assert db.execute("SELECT done,sent FROM progress").fetchone() == (1, 3)
             assert db.execute("SELECT color,name FROM palette").fetchone() == (-42, "Мой цвет")
-            assert db.execute("SELECT count(*) FROM edits").fetchone() == (3,)
+            assert list(db.execute("SELECT * FROM edits ORDER BY kind,k,day")) == before
     adb("uninstall", transfer.PACKAGE)
-    print("Verified in-place signed 1.1 to 1.2 upgrade with events, completion and palette.")
+    print("Verified signed in-place upgrades from 1.1 through 1.2 to 1.3 with events, completion and palette.")
 
 
-def main(old_apk, previous_apk, new_apk):
+def main(old_apk, previous_apk, sync_apk, new_apk):
     adb = transfer.adb
     package = transfer.PACKAGE
     if not adb("get-serialno").strip().startswith(b"emulator-") or adb(
@@ -77,8 +85,8 @@ def main(old_apk, previous_apk, new_apk):
             assert db.execute("SELECT title,last_day,meal,note FROM events").fetchone() == ("Полив", None, 0, "")
             assert db.execute("SELECT day,done,sent FROM progress").fetchone() == (20000, 1, 3)
     adb("uninstall", package)
-    print("Verified 1.0 backup, signed 1.2 install, restore and per-date completion.")
-    check_in_place(previous_apk, new_apk)
+    print("Verified 1.0 backup, signed update install, restore and per-date completion.")
+    check_in_place(previous_apk, sync_apk, new_apk)
 
 
 if __name__ == "__main__":

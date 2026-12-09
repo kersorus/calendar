@@ -50,9 +50,11 @@ jobs:
           ./gradlew -p reminder "-PreminderSigningStore=$keyfile" testDebugUnitTest assembleDebug assembleDebugAndroidTest bundleRelease
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs reminder/build/outputs/apk/debug/TvoyaNapominalka-debug.apk |
             grep -Fx 'Signer #1 certificate SHA-256 digest: 82c70cd53b2163ecf37045f356c0259d6639ada2fe6e493006de8f48e2ea781a'
-          mkdir -p "$RUNNER_TEMP/reminder-v11"
+          mkdir -p "$RUNNER_TEMP/reminder-v11" "$RUNNER_TEMP/reminder-v12"
           git archive dd6067c508f31506e0fbe6b5499b9b83ad72b487 reminder | tar -x -C "$RUNNER_TEMP/reminder-v11"
           ./gradlew -p "$RUNNER_TEMP/reminder-v11/reminder" "-PreminderSigningStore=$keyfile" assembleDebug
+          git archive 7092696b35c8590112c513e966498a65d92ea076 reminder | tar -x -C "$RUNNER_TEMP/reminder-v12"
+          ./gradlew -p "$RUNNER_TEMP/reminder-v12/reminder" "-PreminderSigningStore=$keyfile" assembleDebug
       - name: Upload installable APK
         uses: actions/upload-artifact@v7
         with:
@@ -84,6 +86,15 @@ jobs:
           profile: pixel_5
           disable-animations: true
           script: bash reminder/tests/emulator.sh
+      - name: Check language switching and reminders on Android 11
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          script: bash reminder/tests/emulator.sh languages
       - name: Upload emulator screenshots
         uses: actions/upload-artifact@v7
         with:

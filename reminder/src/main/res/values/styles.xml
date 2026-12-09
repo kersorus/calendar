@@ -1,5 +1,4 @@
 <resources>
-    <string name="app_name">Твоя напоминалка</string>
     <color name="paper">#FCF8F3</color>
     <color name="ink">#302431</color>
     <color name="plum">#622C53</color>

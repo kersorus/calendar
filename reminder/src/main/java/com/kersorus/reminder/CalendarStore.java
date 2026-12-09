@@ -91,7 +91,8 @@ final class CalendarStore extends SQLiteOpenHelper {
 
     Map<Integer, String> palette() {
         Map<Integer, String> result = new LinkedHashMap<>();
-        for (int i = 0; i < Labels.COLORS.length; i++) result.put(Labels.COLORS[i], Labels.COLOR_NAMES[i]);
+        String[] presets = AppLanguage.localized(context).getResources().getStringArray(R.array.preset_colors);
+        for (int i = 0; i < Labels.COLORS.length; i++) result.put(Labels.COLORS[i], presets[i]);
         try (Cursor c = getReadableDatabase().rawQuery("SELECT color,name FROM palette ORDER BY id", null)) {
             while (c.moveToNext()) {
                 int color = c.getInt(0);

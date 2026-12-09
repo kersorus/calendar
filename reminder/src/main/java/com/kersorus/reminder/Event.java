@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 /** Calendar rules are anchored to local dates. Alarm offsets are real elapsed minutes. */
 final class Event {
+    static final int MEAL_AFTER = 3;
     static final int ADVANCE = 15;
     static final int START = 0;
     private static final Pattern TITLE_SPACES = Pattern.compile("[\\s\\p{Z}]+");

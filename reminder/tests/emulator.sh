@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Runs against the disposable Android emulator started by the workflow.
 set -euo pipefail
-python3 reminder/tests/test_transfer.py "$RUNNER_TEMP"/reminder-v1/reminder/build/outputs/apk/debug/*.apk \
-    "$RUNNER_TEMP"/reminder-v11/reminder/build/outputs/apk/debug/*.apk reminder/build/outputs/apk/debug/*.apk
+if [[ ${1:-} != languages ]]; then
+    python3 reminder/tests/test_transfer.py "$RUNNER_TEMP"/reminder-v1/reminder/build/outputs/apk/debug/*.apk \
+        "$RUNNER_TEMP"/reminder-v11/reminder/build/outputs/apk/debug/*.apk \
+        "$RUNNER_TEMP"/reminder-v12/reminder/build/outputs/apk/debug/*.apk reminder/build/outputs/apk/debug/*.apk
+fi
 adb install -r -g reminder/build/outputs/apk/debug/*.apk
 adb install -r -t reminder/build/outputs/apk/androidTest/debug/*.apk
 runner=com.kersorus.reminder.test/android.test.InstrumentationTestRunner
@@ -19,6 +22,13 @@ check_tests() {
         return 1
     fi
 }
+
+if [[ ${1:-} == languages ]]; then
+    check_tests "OK (1 test)" -e class "$suite#testLanguageSwitchUpdatesSupportAndReminders"
+    exit 0
+fi
+
+adb shell cmd locale set-app-locales com.kersorus.reminder --user 0 --locales ru
 
 set_display() {
     local size=$1 orientation=$2 config
@@ -41,7 +51,7 @@ adb shell wm fixed-to-user-rotation enabled
 adb shell wm user-rotation lock 0
 adb shell wm density 420
 set_display 1080x2160 port
-check_tests "OK (8 tests)" -e class "$suite" -e orientation portrait
+check_tests "OK (9 tests)" -e class "$suite" -e orientation portrait
 check_tests "OK (1 test)" -e class com.kersorus.reminder.DriveProtocolTest
 set_display 2160x1080 land
 check_tests "OK (1 test)" -e class "$suite#testCalendarEntryAndPerDateCheckbox" -e orientation landscape
@@ -49,7 +59,7 @@ set_display 880x1840 port
 adb shell settings put system font_scale 1.35
 check_tests "OK (1 test)" -e class "$suite#testReadableRepeatControls" -e orientation portrait
 mkdir -p "$RUNNER_TEMP/reminder-screens"
-for name in editor-1 editor-2 repeat-normal repeat-large settings-dark; do
+for name in editor-1 editor-2 repeat-normal repeat-large settings-dark settings-en; do
     adb exec-out run-as com.kersorus.reminder cat "files/review-$name.png" > "$RUNNER_TEMP/reminder-screens/$name.png"
     test -s "$RUNNER_TEMP/reminder-screens/$name.png"
 done

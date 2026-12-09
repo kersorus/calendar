@@ -70,7 +70,7 @@ final class CalendarExchange {
         int interval = (int)integer(a, 4, 0, 99999), weekdays = (int)integer(a, 5, 0, 127);
         int color = (int)integer(a, 6, 0xFF000000, -1);
         LocalDate last = a.isNull(7) ? null : LocalDate.ofEpochDay(integer(a, 7, -3650000, 3650000));
-        int meal = (int)integer(a, 8, 0, Labels.MEALS.length - 1);
+        int meal = (int)integer(a, 8, 0, Event.MEAL_AFTER);
         require((end == -1 || end > start) && (interval == 0 || weekdays == 0));
         Event event = new Event(0, title, first, start, end, interval, weekdays, color, last, meal, note, 0);
         require(event.onOrAfter(first) != null);

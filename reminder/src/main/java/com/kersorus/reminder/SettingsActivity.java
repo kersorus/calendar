@@ -24,6 +24,7 @@ import com.google.android.gms.common.api.ApiException;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.function.IntConsumer;
 
 public final class SettingsActivity extends Screen {
@@ -44,8 +45,8 @@ public final class SettingsActivity extends Screen {
         if (state != null) pendingAccount = state.getString("pending", "");
         LinearLayout bar = row();
         pad(bar, 8, 4);
-        bar.addView(iconButton(R.drawable.ic_previous, "Назад", this::finish), dp(48), dp(48));
-        bar.addView(text("Настройки", 24, ink, "serif"), weight());
+        bar.addView(iconButton(R.drawable.ic_previous, getString(R.string.back), this::finish), dp(48), dp(48));
+        bar.addView(text(getString(R.string.settings), 24, ink, "serif"), weight());
         root.addView(bar);
         LinearLayout center = column(), form = column();
         center.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -56,8 +57,19 @@ public final class SettingsActivity extends Screen {
         root.addView(scroll, FILL, FILL);
 
         LinearLayout appearance = section(form, null);
-        label(appearance, "Тема приложения");
-        Spinner theme = choices(appearance, "Тема приложения", ReminderOptions.THEMES, options.getInt("theme", 0));
+        label(appearance, getString(R.string.language));
+        int choice = Arrays.asList(AppLanguage.CHOICES).indexOf(AppLanguage.selected(this));
+        Spinner language = choices(appearance, getString(R.string.language), getResources().getStringArray(R.array.languages),
+                Math.max(0, choice));
+        selection(language, i -> {
+            String tag = AppLanguage.CHOICES[i];
+            if (tag.equals(AppLanguage.selected(this))) return;
+            AppLanguage.select(this, tag);
+            ReminderReceiver.refreshLanguage(this);
+            if (android.os.Build.VERSION.SDK_INT < 33) recreate();
+        });
+        label(appearance, getString(R.string.theme));
+        Spinner theme = choices(appearance, getString(R.string.theme), getResources().getStringArray(R.array.themes), options.getInt("theme", 0));
         selection(theme, value -> {
             if (value != options.getInt("theme", 0)) {
                 options.edit().putInt("theme", value).apply();
@@ -65,8 +77,8 @@ public final class SettingsActivity extends Screen {
             }
         });
 
-        LinearLayout alerts = section(form, "Уведомления");
-        Switch enabled = toggle(alerts, "Присылать напоминания", ReminderOptions.enabled(this));
+        LinearLayout alerts = section(form, getString(R.string.notifications));
+        Switch enabled = toggle(alerts, getString(R.string.send_reminders), ReminderOptions.enabled(this));
         LinearLayout phases = column();
         alerts.addView(phases);
         phases.setVisibility(enabled.isChecked() ? View.VISIBLE : View.GONE);
@@ -75,12 +87,12 @@ public final class SettingsActivity extends Screen {
             phases.setVisibility(on ? View.VISIBLE : View.GONE);
             ReminderReceiver.updateOptions(this);
         });
-        label(phases, "Когда предупредить заранее");
+        label(phases, getString(R.string.advance_notice));
         int selected = 0;
         for (int i = 0; i < ReminderOptions.OFFSETS.length; i++) {
             if (ReminderOptions.OFFSETS[i] == ReminderOptions.advance(this)) selected = i;
         }
-        Spinner lead = choices(phases, "Когда предупредить заранее", ReminderOptions.LEADS, selected);
+        Spinner lead = choices(phases, getString(R.string.advance_notice), getResources().getStringArray(R.array.advance_options), selected);
         selection(lead, i -> {
             int value = ReminderOptions.OFFSETS[i];
             if (value == ReminderOptions.advance(this)) return;
@@ -88,25 +100,24 @@ public final class SettingsActivity extends Screen {
             ReminderReceiver.updateOptions(this);
         });
         gap(phases, 4);
-        toggle(phases, "В момент начала", ReminderOptions.atStart(this)).setOnCheckedChangeListener((box, on) -> {
+        toggle(phases, getString(R.string.at_start), ReminderOptions.atStart(this)).setOnCheckedChangeListener((box, on) -> {
             options.edit().putBoolean("at_start", on).apply();
             ReminderReceiver.updateOptions(this);
         });
         cloud = section(form, null);
         drawCloud();
-        LinearLayout files = section(form, "Копия в файл");
-        description(files, "В файле сохраняются события, отметки и свои цвета. При восстановлении они объединяются с календарём.");
-        action(files, "Сохранить в файл", () -> chooseFile(true));
-        action(files, "Восстановить из файла", () -> chooseFile(false));
+        LinearLayout files = section(form, getString(R.string.backup_file));
+        description(files, getString(R.string.backup_description));
+        action(files, getString(R.string.export_file), () -> chooseFile(true));
+        action(files, getString(R.string.import_file), () -> chooseFile(false));
         LinearLayout about = section(form, null);
-        action(about, "Конфиденциальность", () -> new AlertDialog.Builder(this).setTitle("Конфиденциальность")
-                .setMessage("События, заметки и отметки хранятся на телефоне. Если включена системная резервная копия Android, в неё входят календарь и настройки. Если вы подключите Google Диск здесь, приложение также передаст события, отметки и палитру в свою закрытую папку в вашем Диске.\n\n"
-                        + "Отключить синхронизацию можно здесь. Чтобы удалить облачную копию, отключите все устройства и удалите скрытые данные приложения в настройках Google Диска. Файлами ручного экспорта управляете вы.")
-                .setPositiveButton("Закрыть", null).show());
+        action(about, getString(R.string.privacy), () -> new AlertDialog.Builder(this).setTitle(R.string.privacy)
+                .setMessage(R.string.privacy_description)
+                .setPositiveButton(R.string.close, null).show());
         String support = getString(R.string.support_url);
-        if (!support.isEmpty()) action(about, "Поддержать автора", () -> {
+        if (Labels.locale(this).getLanguage().equals("ru") && !support.isEmpty()) action(about, getString(R.string.support_author), () -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(support))); }
-            catch (ActivityNotFoundException e) { message("Для открытия ссылки нужен браузер"); }
+            catch (ActivityNotFoundException e) { message(getString(R.string.browser_required)); }
         });
         gap(form, 18);
         if (state != null) scroll.post(() -> scroll.scrollTo(0, state.getInt("scroll")));
@@ -144,21 +155,21 @@ public final class SettingsActivity extends Screen {
     private void drawCloud() {
         cloud.removeAllViews();
         syncStatus = null;
-        cloud.addView(text("Google Диск", 21, ink, "serif"));
+        cloud.addView(text(getString(R.string.google_drive), 21, ink, "serif"));
         String account = CloudSync.account(this);
         if (account.isEmpty()) {
-            description(cloud, "Подключите аккаунт, чтобы сохранять календарь и синхронизировать его между телефонами.");
-            action(cloud, "Подключить Google Диск", this::chooseAccount);
+            description(cloud, getString(R.string.drive_description));
+            action(cloud, getString(R.string.connect_drive), this::chooseAccount);
             return;
         }
         description(cloud, account);
         syncStatus = text(CloudSync.status(this), 14, muted, "sans-serif");
         syncStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         cloud.addView(syncStatus);
-        action(cloud, "Синхронизировать сейчас", () -> { if (!syncing) authorize(account); });
-        action(cloud, "Отключить Google Диск", () -> new AlertDialog.Builder(this)
-                .setMessage("Остановить синхронизацию на этом телефоне? События останутся на телефоне и в Google Диске.")
-                .setNegativeButton("Отмена", null).setPositiveButton("Отключить", (d, w) -> {
+        action(cloud, getString(R.string.sync_now), () -> { if (!syncing) authorize(account); });
+        action(cloud, getString(R.string.disconnect_drive), () -> new AlertDialog.Builder(this)
+                .setMessage(R.string.disconnect_confirm)
+                .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.disconnect, (d, w) -> {
                     CloudSync.disconnect(this);
                     drawCloud();
                 }).show());
@@ -167,8 +178,8 @@ public final class SettingsActivity extends Screen {
     private void chooseAccount() {
         try {
             startActivityForResult(AccountManager.newChooseAccountIntent(null, null, new String[]{"com.google"},
-                    "Аккаунт для синхронизации календаря", null, null, null), ACCOUNT);
-        } catch (ActivityNotFoundException e) { message("Для подключения нужны сервисы Google Play"); }
+                    getString(R.string.choose_account), null, null, null), ACCOUNT);
+        } catch (ActivityNotFoundException e) { message(getString(R.string.play_services_required)); }
     }
 
     private void authorize(String account) {
@@ -186,19 +197,19 @@ public final class SettingsActivity extends Screen {
     private void authError(Exception e) {
         int status = e instanceof ApiException ? ((ApiException)e).getStatusCode() : 0;
         if (status == 12501 || status == 16) return;
-        message(status == 10 ? "Google не распознал подпись приложения. Проверьте Android OAuth-клиент проекта."
-                : "Не удалось подключить Google Диск. Проверьте интернет, сервисы Google Play и доступ к Drive API.");
+        message(status == 10 ? getString(R.string.oauth_error)
+                : getString(R.string.connect_error));
     }
 
     private void authorized(AuthorizationResult result) {
         if (pendingAccount.isEmpty() || result.getAccessToken() == null) {
-            message("Google не предоставил доступ к Диску");
+            message(getString(R.string.drive_not_granted));
             return;
         }
         if (!pendingAccount.equals(CloudSync.account(this))) CloudSync.connect(this, pendingAccount);
         drawCloud();
         syncing = true;
-        syncStatus.setText("Синхронизация…");
+        syncStatus.setText(R.string.syncing);
         Context app = getApplicationContext();
         String session = CloudSync.state(app).getString("session", "");
         CloudSync.IO.execute(() -> {
@@ -213,15 +224,15 @@ public final class SettingsActivity extends Screen {
     private void chooseFile(boolean export) {
         Intent file = new Intent(export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType(export ? "application/json" : "*/*");
-        if (export) file.putExtra(Intent.EXTRA_TITLE, "Напоминалка-" + LocalDate.now() + ".json");
+        if (export) file.putExtra(Intent.EXTRA_TITLE, getString(R.string.backup_filename, LocalDate.now()));
         try { startActivityForResult(file, export ? EXPORT : IMPORT); }
-        catch (ActivityNotFoundException e) { message("На телефоне нет приложения для выбора файлов"); }
+        catch (ActivityNotFoundException e) { message(getString(R.string.file_picker_missing)); }
     }
 
     private void file(Uri uri, boolean export) {
         Context app = getApplicationContext();
         CloudSync.IO.execute(() -> {
-            String result;
+            int result;
             try {
                 if (export) {
                     byte[] data = CalendarStore.get(app).snapshot();
@@ -230,19 +241,19 @@ public final class SettingsActivity extends Screen {
                         if (out == null) throw new IOException("Файл недоступен");
                         out.write(data);
                     }
-                    result = "Копия сохранена";
+                    result = R.string.backup_saved;
                 } else {
                     byte[] data = CalendarExchange.read(app.getContentResolver().openInputStream(uri));
                     CloudSync.apply(app, CalendarExchange.parse(data));
                     CloudSync.edited(app);
-                    result = "Копия объединена с календарём";
+                    result = R.string.backup_merged;
                 }
             } catch (Exception e) {
-                result = export ? "Не удалось записать копию. Проверьте место и доступ к файлу."
-                        : "Не удалось прочитать копию. Выберите JSON-файл «Твоей напоминалки».";
+                result = export ? R.string.write_failed
+                        : R.string.read_failed;
             }
-            String text = result;
-            runOnUiThread(() -> Toast.makeText(app, text, Toast.LENGTH_LONG).show());
+            int message = result;
+            runOnUiThread(() -> Toast.makeText(AppLanguage.localized(app), message, Toast.LENGTH_LONG).show());
         });
     }
 
@@ -252,18 +263,18 @@ public final class SettingsActivity extends Screen {
         if (request == ACCOUNT) {
             String account = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
             if (account == null || account.isEmpty()) return;
-            new AlertDialog.Builder(this).setTitle("Подключить Google Диск?")
-                    .setMessage("События, заметки, отметки и цвета на этом телефоне будут объединены с закрытой копией в аккаунте " + account + ". Изменения будут сохраняться автоматически.")
-                    .setNegativeButton("Отмена", null).setPositiveButton("Подключить", (d, w) -> authorize(account)).show();
+            new AlertDialog.Builder(this).setTitle(R.string.confirm_drive_title)
+                    .setMessage(getString(R.string.confirm_drive_message, account))
+                    .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.connect, (d, w) -> authorize(account)).show();
         } else if (request == CONSENT) {
             try { authorized(Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)); }
             catch (ApiException e) { authError(e); }
         } else if ((request == EXPORT || request == IMPORT) && data.getData() != null) {
             Uri uri = data.getData();
             if (request == EXPORT) file(uri, true);
-            else new AlertDialog.Builder(this).setTitle("Восстановить копию?")
-                    .setMessage("Календарь объединит события и отметки. Для совпадающих записей сохранится более поздняя правка, включая удаление.")
-                    .setNegativeButton("Отмена", null).setPositiveButton("Восстановить", (d, w) -> file(uri, false)).show();
+            else new AlertDialog.Builder(this).setTitle(R.string.restore_backup)
+                    .setMessage(R.string.restore_description)
+                    .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.restore, (d, w) -> file(uri, false)).show();
         }
     }
 
@@ -281,6 +292,6 @@ public final class SettingsActivity extends Screen {
         state.putInt("scroll", scroll.getScrollY());
     }
     private void message(String text) {
-        new AlertDialog.Builder(this).setMessage(text).setPositiveButton("Закрыть", null).show();
+        new AlertDialog.Builder(this).setMessage(text).setPositiveButton(R.string.close, null).show();
     }
 }

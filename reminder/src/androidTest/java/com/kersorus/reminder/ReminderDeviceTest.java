@@ -263,11 +263,103 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
             try (CalendarStore reopened = new CalendarStore(context, file)) {
                 assertEquals(7, reopened.palette().size());
                 assertEquals("Светлый", reopened.palette().get(0xFFFFFFFE));
-                assertEquals(Labels.COLOR_NAMES[0], reopened.palette().get(Labels.COLORS[0]));
+                assertEquals("Терракота", reopened.palette().get(Labels.COLORS[0]));
             }
         } finally {
             context.deleteDatabase(file);
         }
+    }
+
+    public void testLanguageSwitchUpdatesSupportAndReminders() throws Throwable {
+        String original = AppLanguage.selected(context);
+        String oldError = CloudSync.state(context).getString("error", null);
+        try {
+            runTestOnUiThread(() -> AppLanguage.select(context, "ru"));
+            SettingsActivity russian = (SettingsActivity)getInstrumentation().startActivitySync(
+                    new Intent(context, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            activities.add(russian);
+            getInstrumentation().waitForIdleSync();
+            assertEquals("Твоя напоминалка", russian.getString(R.string.app_name));
+            assertTrue(Labels.date(russian, LocalDate.of(2027, 6, 7), false).contains("июня"));
+            android.net.Uri link = android.net.Uri.parse(russian.getString(R.string.support_url));
+            android.content.IntentFilter filter = new android.content.IntentFilter(Intent.ACTION_VIEW);
+            filter.addDataScheme("https");
+            filter.addDataAuthority(link.getHost(), null);
+            filter.addDataPath(link.getPath(), android.os.PatternMatcher.PATTERN_LITERAL);
+            Instrumentation.ActivityMonitor browser = getInstrumentation().addMonitor(filter,
+                    new Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true);
+            try {
+                runTestOnUiThread(() -> named(russian, "Поддержать автора").performClick());
+                assertEquals(1, browser.getHits());
+            } finally { getInstrumentation().removeMonitor(browser); }
+
+            ZonedDateTime minute = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
+            Event watering = fixture("Полить базилик", minute.plusMinutes(15));
+            store.setDone(watering.id, watering.firstDay.plusDays(1), true);
+            store.rebuild(minute.minusSeconds(1).toInstant(), minute.getZone());
+            ReminderReceiver.deliverAndArm(context);
+            await(() -> notice(watering) != null, 5000);
+            assertEquals("Выполнено", notice(watering).actions[0].title.toString());
+            byte[] calendar = store.snapshot();
+
+            SettingsActivity english = switchLanguage(russian, 2);
+            assertEquals("Your Reminder", english.getString(R.string.app_name));
+            assertNotNull(named(english, "Settings"));
+            assertNotNull(named(english, "Connect Google Drive"));
+            assertNull(search(english.root, v -> v instanceof TextView
+                    && "Support the developer".contentEquals(((TextView)v).getText())));
+            assertNull(search(english.root, v -> v instanceof TextView
+                    && "Поддержать автора".contentEquals(((TextView)v).getText())));
+            assertEquals("Terracotta", store.palette().get(Labels.COLORS[0]));
+            assertTrue(Labels.date(english, LocalDate.of(2027, 6, 7), false).contains("June"));
+            assertTrue(java.util.Arrays.equals(calendar, store.snapshot()));
+            CloudSync.state(context).edit().putString("error", "Подтвердите доступ к Google Диску в настройках.").commit();
+            assertTrue(CloudSync.status(english).contains("Confirm Google Drive access"));
+            await(() -> notice(watering) != null && "Mark done".contentEquals(notice(watering).actions[0].title), 5000);
+            Notification updated = notice(watering);
+            assertEquals("Полить базилик", updated.extras.getCharSequence(Notification.EXTRA_TITLE).toString());
+            assertTrue(updated.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("After a meal\nНа кухне"));
+            assertTrue(updated.extras.getCharSequence(Notification.EXTRA_TEXT).toString().startsWith("Starting soon"));
+            assertTrue((updated.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
+            ReminderReceiver.clearDate(context, watering.id, watering.firstDay);
+
+            minute = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES);
+            Event current = fixture("Stretch", minute);
+            store.rebuild(minute.minusSeconds(1).toInstant(), minute.getZone());
+            ReminderReceiver.deliverAndArm(context);
+            await(() -> notice(current) != null, 5000);
+            assertTrue(notice(current).extras.getCharSequence(Notification.EXTRA_TEXT).toString().startsWith("Time to start"));
+            notice(current).actions[0].actionIntent.send();
+            await(() -> store.completed(current.firstDay).contains(current.id), 5000);
+            screenshot("settings-en");
+
+            // Both CI emulators use an English system locale.
+            SettingsActivity russianAgain = switchLanguage(english, 1);
+            assertNotNull(named(russianAgain, "Поддержать автора"));
+            SettingsActivity automatic = switchLanguage(russianAgain, 0);
+            assertEquals("", AppLanguage.selected(context));
+            assertEquals("Your Reminder", automatic.getString(R.string.app_name));
+            assertEquals(0, ((Spinner)require(automatic, v -> "App language".contentEquals(description(v)))).getSelectedItemPosition());
+        } finally {
+            CloudSync.state(context).edit().putString("error", oldError).commit();
+            runTestOnUiThread(() -> {
+                for (Activity activity : activities) if (!activity.isDestroyed()) activity.finish();
+                AppLanguage.select(context, original);
+            });
+        }
+    }
+
+    private SettingsActivity switchLanguage(SettingsActivity current, int index) throws Throwable {
+        Instrumentation.ActivityMonitor monitor = getInstrumentation().addMonitor(SettingsActivity.class.getName(), null, false);
+        try {
+            runTestOnUiThread(() -> ((Spinner) require(current, v ->
+                    current.getString(R.string.language).contentEquals(description(v)))).setSelection(index));
+            SettingsActivity updated = (SettingsActivity)getInstrumentation().waitForMonitorWithTimeout(monitor, 10000);
+            assertNotNull("Settings should reopen in the selected language", updated);
+            activities.add(updated);
+            getInstrumentation().waitForIdleSync();
+            return updated;
+        } finally { getInstrumentation().removeMonitor(monitor); }
     }
 
     public void testSettingsThemeAndNotificationChanges() throws Throwable {

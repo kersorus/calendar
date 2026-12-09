@@ -5,10 +5,7 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 
 final class ReminderOptions {
-    static final String[] THEMES = {"Как в системе", "Светлая", "Тёмная"};
     static final int[] OFFSETS = {0, 5, 10, 15, 30, 60, 120, 1440};
-    static final String[] LEADS = {"Без предварительного", "За 5 минут", "За 10 минут", "За 15 минут",
-            "За 30 минут", "За 1 час", "За 2 часа", "За сутки"};
 
     static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("settings", Context.MODE_PRIVATE);
@@ -37,12 +34,13 @@ final class ReminderOptions {
     }
 
     static String summary(Context context) {
-        if (!hasAlerts(context)) return "Уведомления для событий выключены.";
+        if (!hasAlerts(context)) return context.getString(R.string.alerts_disabled);
         int lead = advance(context);
-        if (lead == 0) return "Напоминание придёт в момент начала.";
-        int index = 0;
-        while (index < OFFSETS.length - 1 && OFFSETS[index] != lead) index++;
-        return "Напоминание " + LEADS[index].toLowerCase(Labels.RU)
-                + (atStart(context) ? " и в момент начала." : " до начала.");
+        if (lead == 0) return context.getString(R.string.reminder_at_start);
+        int unit = R.plurals.minutes, count = lead;
+        if (lead % 1440 == 0) { unit = R.plurals.days; count = lead / 1440; }
+        else if (lead % 60 == 0) { unit = R.plurals.hours; count = lead / 60; }
+        String duration = context.getResources().getQuantityString(unit, count, count);
+        return context.getString(atStart(context) ? R.string.reminder_both : R.string.reminder_in_advance, duration);
     }
 }

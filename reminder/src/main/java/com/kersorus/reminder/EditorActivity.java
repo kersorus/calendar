@@ -27,7 +27,6 @@ import java.time.ZoneId;
 import java.util.Map;
 
 public final class EditorActivity extends Screen {
-    private static final String[] MODES = {"Без повтора", "Каждый день", "Каждые N дней", "По дням недели"};
     private long id;
     private LocalDate first, last, openedDay;
     private int start, end, mode, mask, color;
@@ -87,8 +86,8 @@ public final class EditorActivity extends Screen {
     private void build(String title, String count, int mealChoice, String details) {
         LinearLayout bar = row();
         pad(bar, 8, 4);
-        bar.addView(iconButton(R.drawable.ic_previous, "Назад", this::finish), dp(48), dp(48));
-        bar.addView(text(id == 0 ? "Новое событие" : "Изменить событие", 24, ink, "serif"), weight());
+        bar.addView(iconButton(R.drawable.ic_previous, getString(R.string.back), this::finish), dp(48), dp(48));
+        bar.addView(text(id == 0 ? getString(R.string.new_event) : getString(R.string.edit_event), 24, ink, "serif"), weight());
         root.addView(bar);
 
         LinearLayout center = column();
@@ -101,26 +100,26 @@ public final class EditorActivity extends Screen {
         root.addView(scroll(center), new LinearLayout.LayoutParams(FILL, 0, 1));
 
         LinearLayout group = section(form, null);
-        TextView nameLabel = label(group, "Название");
+        TextView nameLabel = label(group, getString(R.string.event_name));
         name = input(title, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         name.setId(View.generateViewId());
         nameLabel.setLabelFor(name.getId());
         name.setSingleLine(true);
-        name.setHint("Полить цветы");
+        name.setHint(R.string.name_hint);
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(180)});
         group.addView(name);
-        group = section(form, "Расписание");
-        label(group, "Дата начала");
+        group = section(form, getString(R.string.schedule));
+        label(group, getString(R.string.start_date));
         dateButton = pickerButton(() -> new DatePickerDialog(this, (picker, y, m, d) -> {
             first = LocalDate.of(y, m + 1, d);
             datesAndTimes();
         }, first.getYear(), first.getMonthValue() - 1, first.getDayOfMonth()).show());
         group.addView(dateButton);
-        label(group, "Дата окончания включительно");
+        label(group, getString(R.string.end_date_inclusive));
         lastButton = pickerButton(this::pickLastDay);
         group.addView(lastButton);
 
-        label(group, "Время события");
+        label(group, getString(R.string.event_time));
         LinearLayout times = row();
         startButton = pickerButton(() -> pickTime(true));
         endButton = pickerButton(() -> pickTime(false));
@@ -128,7 +127,7 @@ public final class EditorActivity extends Screen {
         times.addView(endButton, weight());
         group.addView(times);
         CheckBox duration = new CheckBox(this);
-        duration.setText("Указать время окончания");
+        duration.setText(R.string.set_end_time);
         duration.setTextColor(ink);
         duration.setTextSize(15);
         duration.setMinHeight(dp(48));
@@ -141,13 +140,13 @@ public final class EditorActivity extends Screen {
         group.addView(duration);
         datesAndTimes();
 
-        label(group, "Повтор");
-        Spinner repeat = choices(group, "Периодичность", MODES, mode);
+        label(group, getString(R.string.repeat));
+        Spinner repeat = choices(group, getString(R.string.repeat_frequency), getResources().getStringArray(R.array.repeat_modes), mode);
         intervalField = column();
-        label(intervalField, "Интервал в днях");
+        label(intervalField, getString(R.string.interval_days));
         every = input(count, InputType.TYPE_CLASS_NUMBER);
         every.setSingleLine(true);
-        every.setContentDescription("Интервал в днях");
+        every.setContentDescription(getString(R.string.interval_days));
         every.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
         intervalField.addView(every);
         group.addView(intervalField);
@@ -163,19 +162,19 @@ public final class EditorActivity extends Screen {
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
-        group = section(form, "Оформление и детали");
+        group = section(form, getString(R.string.event_details));
         colorLabel = label(group, "");
         swatches = column();
         group.addView(swatches);
         drawColors();
-        group.addView(button("Добавить свой цвет", false, () -> ColorPickerDialog.open(this, color)));
-        label(group, "Приём пищи");
-        meal = choices(group, "Приём пищи", Labels.MEALS, mealChoice);
-        label(group, "Заметка");
+        group.addView(button(getString(R.string.add_color), false, () -> ColorPickerDialog.open(this, color)));
+        label(group, getString(R.string.meal_timing));
+        meal = choices(group, getString(R.string.meal_timing), getResources().getStringArray(R.array.meals), mealChoice);
+        label(group, getString(R.string.note));
         note = input(details, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        note.setHint("Например, где лежит лейка");
-        note.setContentDescription("Заметка");
+        note.setHint(R.string.note_hint);
+        note.setContentDescription(getString(R.string.note));
         note.setMaxLines(5);
         note.setFilters(new InputFilter[]{new InputFilter.LengthFilter(500)});
         group.addView(note);
@@ -187,12 +186,12 @@ public final class EditorActivity extends Screen {
         form.addView(validation);
         if (id != 0) {
             gap(form, 15);
-            form.addView(button("Удалить событие", false, this::confirmDelete));
+            form.addView(button(getString(R.string.delete_event), false, this::confirmDelete));
         }
         LinearLayout footer = column();
         footer.setGravity(Gravity.CENTER_HORIZONTAL);
         pad(footer, 16, 8);
-        footer.addView(button("Сохранить", true, this::save), wide ? dp(520) : FILL, WRAP);
+        footer.addView(button(getString(R.string.save), true, this::save), wide ? dp(520) : FILL, WRAP);
         root.addView(footer);
     }
 
@@ -213,7 +212,7 @@ public final class EditorActivity extends Screen {
             datesAndTimes();
         }, initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth());
         picker.getDatePicker().setMinDate(first.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli());
-        picker.setButton(AlertDialog.BUTTON_NEUTRAL, "Без окончания", (dialog, which) -> {
+        picker.setButton(AlertDialog.BUTTON_NEUTRAL, getString(R.string.no_end_date), (dialog, which) -> {
             last = null;
             datesAndTimes();
         });
@@ -234,13 +233,14 @@ public final class EditorActivity extends Screen {
     }
 
     private void datesAndTimes() {
-        dateButton.setText(first.format(Labels.FULL_DATE));
-        lastButton.setText(last == null ? "Без окончания" : last.format(Labels.FULL_DATE));
-        lastButton.setContentDescription("Дата окончания, " + lastButton.getText());
-        startButton.setText((range ? "С " : "") + Labels.time(start));
-        startButton.setContentDescription("Время начала, " + Labels.time(start));
-        endButton.setText("До " + Labels.time(end));
-        endButton.setContentDescription("Время окончания, " + Labels.time(end));
+        dateButton.setText(Labels.date(this, first, true));
+        lastButton.setText(last == null ? getString(R.string.no_end_date) : Labels.date(this, last, true));
+        lastButton.setContentDescription(getString(R.string.end_date_description, lastButton.getText()));
+        String startTime = Labels.time(this, start), endTime = Labels.time(this, end);
+        startButton.setText(range ? getString(R.string.time_from, startTime) : startTime);
+        startButton.setContentDescription(getString(R.string.start_time_description, startTime));
+        endButton.setText(getString(R.string.time_until, endTime));
+        endButton.setContentDescription(getString(R.string.end_time_description, endTime));
         endButton.setVisibility(range ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams params = weight();
         params.leftMargin = dp(8);
@@ -257,7 +257,7 @@ public final class EditorActivity extends Screen {
                 end = hour * 60 + minute;
             }
             datesAndTimes();
-        }, value / 60, value % 60, true).show();
+        }, value / 60, value % 60, android.text.format.DateFormat.is24HourFormat(this)).show();
     }
 
     private void buildWeekdays() {
@@ -265,18 +265,21 @@ public final class EditorActivity extends Screen {
                 || getResources().getConfiguration().screenWidthDp < 360;
         LinearLayout line = row();
         weekdaysField.addView(line);
-        for (int i = 0; i < Labels.DAYS.length; i++) {
+        String[] days = getResources().getStringArray(R.array.weekdays);
+        int firstWeekday = Labels.weekStart(this);
+        for (int i = 0; i < days.length; i++) {
             if (large && i == 4) {
                 line = row();
                 weekdaysField.addView(line);
             }
-            final int bit = 1 << i;
-            Button day = button(Labels.DAYS[i], false, () -> {
+            int weekday = (firstWeekday + i) % 7;
+            final int bit = 1 << weekday;
+            Button day = button(days[weekday], false, () -> {
                 mask ^= bit;
                 updateMode();
             });
             pad(day, 0, 4);
-            weekButtons[i] = day;
+            weekButtons[weekday] = day;
             line.addView(day, weight());
         }
     }
@@ -314,7 +317,7 @@ public final class EditorActivity extends Screen {
             }
             int choice = entry.getKey();
             boolean picked = color == choice;
-            if (picked) colorLabel.setText("Цвет · " + entry.getValue());
+            if (picked) colorLabel.setText(getString(R.string.selected_color, entry.getValue()));
             LinearLayout cell = column();
             cell.setGravity(Gravity.CENTER);
             cell.setMinimumHeight(dp(48));
@@ -333,16 +336,16 @@ public final class EditorActivity extends Screen {
     private void save() {
         String title = name.getText().toString().trim();
         if (title.isEmpty()) {
-            name.setError("Введите название события");
+            name.setError(getString(R.string.name_required));
             name.requestFocus();
             return;
         }
         if (range && end <= start) {
-            error("Выберите время окончания позже начала в тот же день", endButton);
+            error(getString(R.string.invalid_end_time), endButton);
             return;
         }
         if (last != null && last.isBefore(first)) {
-            error("Дата окончания должна быть в день начала или позже", lastButton);
+            error(getString(R.string.invalid_end_date), lastButton);
             return;
         }
         int interval = mode == 1 ? 1 : 0;
@@ -350,20 +353,20 @@ public final class EditorActivity extends Screen {
             try { interval = Integer.parseInt(every.getText().toString()); }
             catch (NumberFormatException ignored) { interval = 0; }
             if (interval < 1) {
-                every.setError("Введите число дней от 1");
+                every.setError(getString(R.string.invalid_interval));
                 every.requestFocus();
                 return;
             }
         }
         if (mode == 3 && mask == 0) {
-            error("Выберите хотя бы один день недели", weekButtons[0]);
+            error(getString(R.string.weekdays_required), weekButtons[0]);
             return;
         }
         Event event = new Event(id, title, first, start, range ? end : -1,
                 interval, mode == 3 ? mask : 0, color, last, meal.getSelectedItemPosition(),
                 note.getText().toString().trim(), 0);
         if (event.onOrAfter(first) == null) {
-            error("В выбранный период не попадает ни один отмеченный день недели", lastButton);
+            error(getString(R.string.no_occurrence), lastButton);
             return;
         }
         long saved = CalendarStore.get(this).save(event);
@@ -379,16 +382,16 @@ public final class EditorActivity extends Screen {
 
     private void error(String message, View field) {
         validation.setText(message);
-        new AlertDialog.Builder(this).setMessage(message).setPositiveButton("Исправить",
+        new AlertDialog.Builder(this).setMessage(message).setPositiveButton(R.string.correct,
                 (dialog, which) -> field.requestFocus()).show();
     }
 
     private void confirmDelete() {
         Event event = CalendarStore.get(this).find(id);
         String message = event != null && event.repeats()
-                ? "Удалить все повторения и отметки выполнения этого события?" : "Удалить это событие?";
-        new AlertDialog.Builder(this).setMessage(message).setNegativeButton("Отмена", null)
-                .setPositiveButton("Удалить", (dialog, which) -> {
+                ? getString(R.string.delete_series_confirm) : getString(R.string.delete_confirm);
+        new AlertDialog.Builder(this).setMessage(message).setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.delete, (dialog, which) -> {
                     CalendarStore.get(this).remove(id);
                     CloudSync.edited(this);
                     ReminderReceiver.clearVisible(this, id);

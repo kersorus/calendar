@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.service.notification.StatusBarNotification;
 
 import java.time.Instant;
@@ -22,14 +23,16 @@ public final class ReminderReceiver extends BroadcastReceiver {
     static final String CHANNEL = "calendar_reminders";
     static final String DAY = "day";
     static final String EVENT = "event";
+    private static final String LEAD = "reminder_lead";
     private static final String ALARM = "com.kersorus.reminder.ALARM";
     private static final String DONE = "com.kersorus.reminder.DONE";
     private static final int FLAGS = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
 
-    static void channel(Context context) {
-        NotificationChannel channel = new NotificationChannel(CHANNEL, "Напоминания о событиях",
+    static void channel(Context base) {
+        Context context = AppLanguage.localized(base);
+        NotificationChannel channel = new NotificationChannel(CHANNEL, context.getString(R.string.channel_name),
                 NotificationManager.IMPORTANCE_HIGH);
-        channel.setDescription("Предварительные напоминания и начало события");
+        channel.setDescription(context.getString(R.string.channel_description));
         context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
     }
 
@@ -64,10 +67,11 @@ public final class ReminderReceiver extends BroadcastReceiver {
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, alarm);
     }
 
-    static void deliverAndArm(Context context) {
+    static void deliverAndArm(Context base) {
+        Context context = AppLanguage.localized(base);
         channel(context);
         CalendarStore.get(context).deliverDue(Instant.now(), ZoneId.systemDefault(),
-                (event, day, lead) -> post(context, event, day, lead));
+                (event, day, lead) -> post(context, event, day, lead, null));
         arm(context);
     }
 
@@ -75,7 +79,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
         return "event/" + id + "/" + day.toEpochDay();
     }
 
-    private static void post(Context context, Event event, LocalDate day, int lead) {
+    private static void post(Context context, Event event, LocalDate day, int lead, Notification previous) {
         if (!ReminderOptions.enabled(context) || !notificationsEnabled(context)) return;
         String tag = tag(event.id, day);
         Uri key = Uri.parse("reminder://calendar/" + tag);
@@ -84,24 +88,27 @@ public final class ReminderReceiver extends BroadcastReceiver {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Intent done = new Intent(context, ReminderReceiver.class).setAction(DONE).setData(key)
                 .putExtra(EVENT, event.id).putExtra(DAY, day.toEpochDay());
-        String message = (lead > 0 ? "Скоро начало" : "Пора выполнить") + " · " + Labels.timeRange(event)
-                + (lead > 0 && !day.equals(LocalDate.now()) ? " · " + day.format(Labels.DATE) : "");
-        String details = Labels.details(event);
+        String message = context.getString(lead > 0 ? R.string.alert_soon : R.string.alert_now) + " · " + Labels.timeRange(context, event)
+                + (lead > 0 && !day.equals(LocalDate.now()) ? " · " + Labels.date(context, day, false) : "");
+        String details = Labels.details(context, event);
         String full = details.isEmpty() ? message : message + "\n" + details;
-        Notification notification = new Notification.Builder(context, CHANNEL)
+        Bundle extras = new Bundle();
+        extras.putInt(LEAD, lead);
+        Notification.Builder builder = new Notification.Builder(context, CHANNEL)
+                .addExtras(extras)
                 .setSmallIcon(R.drawable.ic_reminder)
                 .setColor(event.color)
                 .setContentTitle(event.displayTitle())
                 .setContentText(full.replace('\n', ' '))
                 .setStyle(new Notification.BigTextStyle().bigText(full))
                 .setContentIntent(PendingIntent.getActivity(context, 0, open, FLAGS))
-                .addAction(new Notification.Action.Builder(null, "Выполнено",
+                .addAction(new Notification.Action.Builder(null, context.getString(R.string.mark_done),
                         PendingIntent.getBroadcast(context, 0, done, FLAGS)).build())
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setAutoCancel(true)
-                .build();
-        context.getSystemService(NotificationManager.class).notify(tag, 1, notification);
+                .setAutoCancel(true);
+        if (previous != null) builder.setWhen(previous.when).setOnlyAlertOnce(true);
+        context.getSystemService(NotificationManager.class).notify(tag, 1, builder.build());
     }
 
     static void setDone(Context context, long id, LocalDate day, boolean done) {
@@ -131,6 +138,23 @@ public final class ReminderReceiver extends BroadcastReceiver {
         arm(context);
     }
 
+    static void refreshLanguage(Context base) {
+        Context context = AppLanguage.localized(base);
+        channel(context);
+        for (StatusBarNotification item : context.getSystemService(NotificationManager.class).getActiveNotifications()) {
+            String[] parts = item.getTag() == null ? new String[0] : item.getTag().split("/");
+            if (parts.length != 3 || !"event".equals(parts[0])) continue;
+            Event event = CalendarStore.get(context).find(Long.parseLong(parts[1]));
+            if (event == null) continue;
+            Notification previous = item.getNotification();
+            LocalDate day = LocalDate.ofEpochDay(Long.parseLong(parts[2]));
+            // Before 1.3 the advance/start phase was not recorded in the notification.
+            int lead = previous.extras.getInt(LEAD, -1);
+            if (lead < 0) lead = previous.when < event.trigger(day, 0, ZoneId.systemDefault()).toEpochMilli() ? 1 : 0;
+            post(context, event, day, lead, previous);
+        }
+    }
+
     static void refreshVisibleTitles(Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         StatusBarNotification[] active = manager.getActiveNotifications();
@@ -152,6 +176,10 @@ public final class ReminderReceiver extends BroadcastReceiver {
 
     @Override public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
+        if (Intent.ACTION_LOCALE_CHANGED.equals(action)) {
+            refreshLanguage(context);
+            return;
+        }
         if (DONE.equals(action)) {
             setDone(context, intent.getLongExtra(EVENT, 0),
                     LocalDate.ofEpochDay(intent.getLongExtra(DAY, 0)), true);

@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Твоя напоминалка</string>
+    <string name="today">Сегодня</string>
+    <string name="settings">Настройки</string>
+    <string name="add_event">"＋  Добавить событие"</string>
+    <string name="choose_date">Выбрать дату, %1$s %2$d</string>
+    <string name="previous_month">Предыдущий месяц</string>
+    <string name="next_month">Следующий месяц</string>
+    <string name="day_description">%1$s, %2$s, %3$s</string>
+    <string name="today_description">%1$s, %2$s, сегодня, %3$s</string>
+    <string name="completion_count">%1$d из %2$d</string>
+    <string name="completed_count">Выполнено %1$s</string>
+    <string name="empty_day">На этот день событий пока нет</string>
+    <string name="repeat_until">%1$s · по %2$s</string>
+    <string name="edit_description">%1$s, %2$s, изменить событие</string>
+    <string name="completed_event">Выполнено, %1$s</string>
+    <string name="notifications_off">Уведомления выключены</string>
+    <string name="enable_notifications">Включить уведомления</string>
+    <string name="alarm_permission_hint">Для напоминаний в точное время нужен доступ к будильникам</string>
+    <string name="allow_exact_alarms">Разрешить точное время</string>
+    <string name="back">Назад</string>
+    <string name="new_event">Новое событие</string>
+    <string name="edit_event">Изменить событие</string>
+    <string name="event_name">Название</string>
+    <string name="name_hint">Полить цветы</string>
+    <string name="schedule">Расписание</string>
+    <string name="start_date">Дата начала</string>
+    <string name="end_date_inclusive">Дата окончания включительно</string>
+    <string name="event_time">Время события</string>
+    <string name="set_end_time">Указать время окончания</string>
+    <string name="repeat">Повтор</string>
+    <string name="repeat_frequency">Периодичность</string>
+    <string name="interval_days">Интервал в днях</string>
+    <string name="event_details">Оформление и детали</string>
+    <string name="add_color">Добавить свой цвет</string>
+    <string name="meal_timing">Приём пищи</string>
+    <string name="note">Заметка</string>
+    <string name="note_hint">Например, где лежит лейка</string>
+    <string name="delete_event">Удалить событие</string>
+    <string name="save">Сохранить</string>
+    <string name="no_end_date">Без окончания</string>
+    <string name="end_date_description">Дата окончания, %1$s</string>
+    <string name="time_from">С %1$s</string>
+    <string name="time_until">До %1$s</string>
+    <string name="start_time_description">Время начала, %1$s</string>
+    <string name="end_time_description">Время окончания, %1$s</string>
+    <string name="selected_color">Цвет · %1$s</string>
+    <string name="name_required">Введите название события</string>
+    <string name="invalid_end_time">Выберите время окончания позже начала в тот же день</string>
+    <string name="invalid_end_date">Дата окончания должна быть в день начала или позже</string>
+    <string name="invalid_interval">Введите число дней от 1</string>
+    <string name="weekdays_required">Выберите хотя бы один день недели</string>
+    <string name="no_occurrence">В выбранный период не попадает ни один отмеченный день недели</string>
+    <string name="correct">Исправить</string>
+    <string name="delete_series_confirm">Удалить все повторения и отметки выполнения этого события?</string>
+    <string name="delete_confirm">Удалить это событие?</string>
+    <string name="cancel">Отмена</string>
+    <string name="delete">Удалить</string>
+    <string name="color_code">Код цвета</string>
+    <string name="color_name_hint">Название цвета (необязательно)</string>
+    <string name="custom_color">Свой цвет</string>
+    <string name="save_color">Сохранить цвет</string>
+    <string name="invalid_hex">Введите шесть цифр или букв от A до F, например #38A67A</string>
+    <string name="language">Язык приложения</string>
+    <string name="theme">Тема приложения</string>
+    <string name="notifications">Уведомления</string>
+    <string name="send_reminders">Присылать напоминания</string>
+    <string name="advance_notice">Когда предупредить заранее</string>
+    <string name="at_start">В момент начала</string>
+    <string name="backup_file">Копия в файл</string>
+    <string name="backup_description">В файле сохраняются события, отметки и свои цвета. При восстановлении они объединяются с календарём.</string>
+    <string name="export_file">Сохранить в файл</string>
+    <string name="import_file">Восстановить из файла</string>
+    <string name="privacy">Конфиденциальность</string>
+    <string name="privacy_description">События, заметки и отметки хранятся на телефоне. Если включена системная резервная копия Android, в неё входят календарь и настройки. Если вы подключите Google Диск здесь, приложение также передаст события, отметки и палитру в свою закрытую папку в вашем Диске.\n\nОтключить синхронизацию можно здесь. Чтобы удалить облачную копию, отключите все устройства и удалите скрытые данные приложения в настройках Google Диска. Файлами ручного экспорта управляете вы.</string>
+    <string name="close">Закрыть</string>
+    <string name="support_author">Поддержать автора</string>
+    <string name="browser_required">Для открытия ссылки нужен браузер</string>
+    <string name="google_drive">Google Диск</string>
+    <string name="drive_description">Подключите аккаунт, чтобы сохранять календарь и синхронизировать его между телефонами.</string>
+    <string name="connect_drive">Подключить Google Диск</string>
+    <string name="sync_now">Синхронизировать сейчас</string>
+    <string name="disconnect_drive">Отключить Google Диск</string>
+    <string name="disconnect_confirm">Остановить синхронизацию на этом телефоне? События останутся на телефоне и в Google Диске.</string>
+    <string name="disconnect">Отключить</string>
+    <string name="choose_account">Аккаунт для синхронизации календаря</string>
+    <string name="play_services_required">Для подключения нужны сервисы Google Play</string>
+    <string name="oauth_error">Google не распознал подпись приложения. Проверьте Android OAuth-клиент проекта.</string>
+    <string name="connect_error">Не удалось подключить Google Диск. Проверьте интернет, сервисы Google Play и доступ к Drive API.</string>
+    <string name="drive_not_granted">Google не предоставил доступ к Диску</string>
+    <string name="syncing">Синхронизация…</string>
+    <string name="backup_filename">Напоминалка-%1$s.json</string>
+    <string name="file_picker_missing">На телефоне нет приложения для выбора файлов</string>
+    <string name="backup_saved">Копия сохранена</string>
+    <string name="backup_merged">Копия объединена с календарём</string>
+    <string name="write_failed">Не удалось записать копию. Проверьте место и доступ к файлу.</string>
+    <string name="read_failed">Не удалось прочитать копию. Выберите JSON-файл «Твоей напоминалки».</string>
+    <string name="confirm_drive_title">Подключить Google Диск?</string>
+    <string name="confirm_drive_message">События, заметки, отметки и цвета на этом телефоне будут объединены с закрытой копией в аккаунте %1$s. Изменения будут сохраняться автоматически.</string>
+    <string name="connect">Подключить</string>
+    <string name="restore_backup">Восстановить копию?</string>
+    <string name="restore_description">Календарь объединит события и отметки. Для совпадающих записей сохранится более поздняя правка, включая удаление.</string>
+    <string name="restore">Восстановить</string>
+    <string name="first_sync_pending">Первая синхронизация ожидается</string>
+    <string name="last_sync">Последняя синхронизация · %1$s</string>
+    <string name="pending_changes">Есть изменения для отправки.</string>
+    <string name="sync_permission">Подтвердите доступ к Google Диску в настройках.</string>
+    <string name="sync_network">Не удалось синхронизировать. Проверьте подключение к интернету.</string>
+    <string name="sync_denied">Google Диск отказал в доступе. Проверьте разрешение и настройки Drive API.</string>
+    <string name="sync_format">У облачной копии неизвестный формат. Сохраните локальную копию в файл.</string>
+    <string name="channel_name">Напоминания о событиях</string>
+    <string name="channel_description">Предварительные напоминания и начало события</string>
+    <string name="alert_soon">Скоро начало</string>
+    <string name="alert_now">Пора выполнить</string>
+    <string name="mark_done">Выполнено</string>
+    <string name="alerts_disabled">Уведомления для событий выключены.</string>
+    <string name="reminder_at_start">Напоминание придёт в момент начала.</string>
+    <string name="reminder_in_advance">Напоминание за %1$s до начала.</string>
+    <string name="reminder_both">Напоминание за %1$s до начала и в момент начала.</string>
+    <string name="daily">Каждый день</string>
+    <string name="no_repeat">Без повтора</string>
+
+    <string-array name="languages">
+        <item>Как в системе</item>
+        <item>Русский</item>
+        <item>English</item>
+    </string-array>
+
+    <string-array name="themes">
+        <item>Как в системе</item>
+        <item>Светлая</item>
+        <item>Тёмная</item>
+    </string-array>
+
+    <string-array name="advance_options">
+        <item>Без предварительного</item>
+        <item>За 5 минут</item>
+        <item>За 10 минут</item>
+        <item>За 15 минут</item>
+        <item>За 30 минут</item>
+        <item>За 1 час</item>
+        <item>За 2 часа</item>
+        <item>За сутки</item>
+    </string-array>
+
+    <string-array name="repeat_modes">
+        <item>@string/no_repeat</item>
+        <item>@string/daily</item>
+        <item>Каждые N дней</item>
+        <item>По дням недели</item>
+    </string-array>
+
+    <string-array name="weekdays">
+        <item>Пн</item>
+        <item>Вт</item>
+        <item>Ср</item>
+        <item>Чт</item>
+        <item>Пт</item>
+        <item>Сб</item>
+        <item>Вс</item>
+    </string-array>
+
+    <string-array name="preset_colors">
+        <item>Терракота</item>
+        <item>Малина</item>
+        <item>Сирень</item>
+        <item>Лазурь</item>
+        <item>Хвоя</item>
+        <item>Янтарь</item>
+    </string-array>
+
+    <string-array name="meals">
+        <item>Без привязки</item>
+        <item>До еды</item>
+        <item>Во время еды</item>
+        <item>После еды</item>
+    </string-array>
+
+    <string-array name="rgb_channels">
+        <item>Красный</item>
+        <item>Зелёный</item>
+        <item>Синий</item>
+    </string-array>
+
+    <plurals name="event_count">
+        <item quantity="one">%d событие</item>
+        <item quantity="few">%d события</item>
+        <item quantity="many">%d событий</item>
+        <item quantity="other">%d события</item>
+    </plurals>
+
+    <plurals name="repeat_interval">
+        <item quantity="one">Интервал %d день</item>
+        <item quantity="few">Интервал %d дня</item>
+        <item quantity="many">Интервал %d дней</item>
+        <item quantity="other">Интервал %d дня</item>
+    </plurals>
+
+    <plurals name="minutes">
+        <item quantity="one">%d минуту</item>
+        <item quantity="few">%d минуты</item>
+        <item quantity="many">%d минут</item>
+        <item quantity="other">%d минуты</item>
+    </plurals>
+
+    <plurals name="hours">
+        <item quantity="one">%d час</item>
+        <item quantity="few">%d часа</item>
+        <item quantity="many">%d часов</item>
+        <item quantity="other">%d часа</item>
+    </plurals>
+
+    <plurals name="days">
+        <item quantity="one">%d день</item>
+        <item quantity="few">%d дня</item>
+        <item quantity="many">%d дней</item>
+        <item quantity="other">%d дня</item>
+    </plurals>
+</resources>

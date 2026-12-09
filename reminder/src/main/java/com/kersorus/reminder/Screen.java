@@ -1,6 +1,8 @@
 package com.kersorus.reminder;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -25,15 +27,28 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.Locale;
+
 class Screen extends Activity {
     int paper = 0xFFFCF8F3, surface = Color.WHITE, ink = 0xFF302431, muted = 0xFF655A62,
             accent = 0xFF622C53, tint = 0xFFF2E5EC, lineColor = 0xFFDED2D4, peach = 0xFFF9E6D7,
             outline = 0xFFA38A98, onAccent = Color.WHITE, errorColor = 0xFFA42832;
     private boolean dark;
+    private Locale displayedLocale;
     static final int FILL = -1, WRAP = -2;
     LinearLayout root;
 
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        Configuration config = AppLanguage.override(base);
+        if (config != null) applyOverrideConfiguration(config);
+        // Native date and time pickers also consult the process locale.
+        Locale locale = Labels.locale(this);
+        if (!locale.equals(Locale.getDefault())) Locale.setDefault(locale);
+    }
+
     @Override protected void onCreate(Bundle state) {
+        displayedLocale = Labels.locale(this);
         dark = ReminderOptions.dark(this);
         setTheme(dark ? R.style.ReminderDark : R.style.ReminderTheme);
         if (dark) {
@@ -103,7 +118,7 @@ class Screen extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (dark != ReminderOptions.dark(this)) recreate();
+        if (dark != ReminderOptions.dark(this) || !displayedLocale.equals(AppLanguage.effective(this))) recreate();
     }
 
     int dp(float value) {

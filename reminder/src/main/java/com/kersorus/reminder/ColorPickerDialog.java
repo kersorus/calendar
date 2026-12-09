@@ -16,7 +16,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 public final class ColorPickerDialog extends DialogFragment {
-    private static final String[] CHANNELS = {"Красный", "Зелёный", "Синий"};
+    private String[] channels;
     private final SeekBar[] sliders = new SeekBar[3];
     private final TextView[] values = new TextView[3];
     private Screen screen;
@@ -34,6 +34,7 @@ public final class ColorPickerDialog extends DialogFragment {
 
     @Override public Dialog onCreateDialog(Bundle state) {
         screen = (Screen) getActivity();
+        channels = screen.getResources().getStringArray(R.array.rgb_channels);
         color = getArguments().getInt("color");
         if (state != null) color = state.getInt("color", color);
         LinearLayout form = screen.column();
@@ -43,14 +44,14 @@ public final class ColorPickerDialog extends DialogFragment {
         preview.setGravity(Gravity.CENTER);
         preview.setMinHeight(screen.dp(54));
         form.addView(preview);
-        for (int i = 0; i < CHANNELS.length; i++) {
+        for (int i = 0; i < channels.length; i++) {
             final int shift = (2 - i) * 8;
             values[i] = screen.text("", 14, screen.ink, "sans-serif");
             form.addView(values[i]);
             SeekBar slider = new SeekBar(screen);
             slider.setMax(255);
             slider.setMinimumHeight(screen.dp(40));
-            slider.setContentDescription(CHANNELS[i]);
+            slider.setContentDescription(channels[i]);
             sliders[i] = slider;
             form.addView(slider);
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -64,12 +65,12 @@ public final class ColorPickerDialog extends DialogFragment {
                 @Override public void onStopTrackingTouch(SeekBar bar) {}
             });
         }
-        form.addView(screen.text("Код цвета", 14, screen.ink, "sans-serif-medium"));
+        form.addView(screen.text(getString(R.string.color_code), 14, screen.ink, "sans-serif-medium"));
         hex = new EditText(screen);
         hex.setSingleLine(true);
         hex.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        hex.setContentDescription("Код цвета");
+        hex.setContentDescription(getString(R.string.color_code));
         hex.setSelectAllOnFocus(true);
         hex.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});
         form.addView(hex);
@@ -88,17 +89,17 @@ public final class ColorPickerDialog extends DialogFragment {
         hex.setText(state == null ? Labels.hex(color) : state.getString("hex", Labels.hex(color)));
         name = new EditText(screen);
         name.setSingleLine(true);
-        name.setHint("Название цвета (необязательно)");
+        name.setHint(R.string.color_name_hint);
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
         if (state != null) name.setText(state.getString("name"));
         form.addView(name);
-        AlertDialog dialog = new AlertDialog.Builder(screen).setTitle("Свой цвет")
-                .setView(screen.scroll(form)).setNegativeButton("Отмена", null)
-                .setPositiveButton("Сохранить цвет", null).create();
+        AlertDialog dialog = new AlertDialog.Builder(screen).setTitle(R.string.custom_color)
+                .setView(screen.scroll(form)).setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.save_color, null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             Integer parsed = parseColor(hex.getText().toString());
             if (parsed == null) {
-                hex.setError("Введите шесть цифр или букв от A до F, например #38A67A");
+                hex.setError(getString(R.string.invalid_hex));
                 hex.requestFocus();
                 return;
             }
@@ -120,7 +121,7 @@ public final class ColorPickerDialog extends DialogFragment {
         int[] rgb = {Color.red(color), Color.green(color), Color.blue(color)};
         for (int i = 0; i < rgb.length; i++) {
             sliders[i].setProgress(rgb[i]);
-            values[i].setText(CHANNELS[i] + " · " + rgb[i]);
+            values[i].setText(channels[i] + " · " + rgb[i]);
         }
     }
 

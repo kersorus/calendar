@@ -18,17 +18,20 @@ android {
         applicationId "com.kersorus.reminder"
         minSdk 26
         targetSdk 36
-        versionCode 3
-        versionName "1.2"
-        def support = providers.environmentVariable("REMINDER_SUPPORT_URL").getOrElse("").trim()
-        if (support) {
-            def uri = new URI(support)
-            if (uri.scheme != "https" || !uri.host || uri.userInfo || support.contains('"')) {
-                throw new GradleException("REMINDER_SUPPORT_URL must be an HTTPS address")
-            }
+        versionCode 4
+        versionName "1.3"
+        resourceConfigurations += ["en", "ru"]
+        def support = providers.environmentVariable("REMINDER_SUPPORT_URL").getOrElse("").trim() ?: "https://t.tb.ru/pm_short/AoGYy355ysU"
+        def uri = new URI(support)
+        if (uri.scheme != "https" || !uri.host || uri.userInfo || support.contains('"')) {
+            throw new GradleException("REMINDER_SUPPORT_URL must be an HTTPS address")
         }
         resValue "string", "support_url", support
         testInstrumentationRunner "android.test.InstrumentationTestRunner"
+    }
+
+    bundle {
+        language { enableSplit = false }
     }
 
     compileOptions {

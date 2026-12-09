@@ -145,6 +145,7 @@ public final class CalendarActivity extends Screen {
         super.onActivityResult(request, result, data);
         if (request != EDIT || result != RESULT_OK || data == null) return;
         selected = intentDay(data, selected);
+        refresh();
         if (data.getBooleanExtra("saved", false) && Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 && !getPreferences(MODE_PRIVATE).getBoolean("asked", false)) {

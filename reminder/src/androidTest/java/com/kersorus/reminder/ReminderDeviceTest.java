@@ -69,7 +69,6 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
             add.performClick();
         });
         Activity editor = getInstrumentation().waitForMonitorWithTimeout(monitor, 5000);
-        getInstrumentation().removeMonitor(monitor);
         assertNotNull(editor);
         activities.add(editor);
         getInstrumentation().waitForIdleSync();
@@ -85,10 +84,14 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
             require(editor, view -> "Хвоя".contentEquals(description(view))).performClick();
         });
         getInstrumentation().waitForIdleSync();
+        Instrumentation.ActivityMonitor returning = getInstrumentation().addMonitor(CalendarActivity.class.getName(), null, false);
         runTestOnUiThread(() -> {
             ((EditText) require(editor, view -> "Интервал в днях".contentEquals(description(view)))).setText("3");
             named(editor, "Сохранить").performClick();
         });
+        Activity agenda = getInstrumentation().waitForMonitorWithTimeout(returning, 10000);
+        assertNotNull("Calendar should resume after saving", agenda);
+        if (agenda != calendar) activities.add(agenda);
         getInstrumentation().waitForIdleSync();
         Event saved = store.all().stream().filter(e -> title.equals(e.title)).findFirst().orElse(null);
         assertNotNull(saved);
@@ -98,7 +101,7 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         assertEquals(9 * 60, saved.start);
         assertEquals(10 * 60, saved.end);
         runTestOnUiThread(() -> {
-            CheckBox box = (CheckBox) require(calendar, view -> view instanceof CheckBox
+            CheckBox box = (CheckBox) require(agenda, view -> view instanceof CheckBox
                     && ("Выполнено, " + title).contentEquals(description(view)));
             assertFalse(box.isChecked());
             box.performClick();
@@ -107,7 +110,7 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         assertTrue(saved.occursOn(day.plusDays(3)));
         assertFalse(store.completed(day.plusDays(3)).contains(saved.id));
         runTestOnUiThread(() -> {
-            CheckBox box = (CheckBox) require(calendar, view -> view instanceof CheckBox
+            CheckBox box = (CheckBox) require(agenda, view -> view instanceof CheckBox
                     && ("Выполнено, " + title).contentEquals(description(view)));
             assertTrue(box.isChecked());
             box.performClick();

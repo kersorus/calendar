@@ -21,6 +21,7 @@ final class Event {
     final int start, end, interval, weekdays, color;
     final int meal, titleOrder;
     final String note;
+    String syncKey = "";
 
     Event(long id, String title, LocalDate firstDay, int start, int end,
           int interval, int weekdays, int color) {
@@ -53,7 +54,7 @@ final class Event {
 
     static final Comparator<Event> CHRONOLOGICAL = Comparator
             .comparing((Event e) -> e.onOrAfter(e.firstDay))
-            .thenComparingInt(e -> e.start).thenComparingLong(e -> e.id);
+            .thenComparingInt(e -> e.start).thenComparing(e -> e.syncKey).thenComparingLong(e -> e.id);
 
     static int dayBit(LocalDate day) {
         return 1 << (day.getDayOfWeek().getValue() - 1);
@@ -116,7 +117,7 @@ final class Event {
     boolean stillRelevant(LocalDate day, int lead, Instant now, ZoneId zone) {
         if (lastDay != null && now.atZone(zone).toLocalDate().isAfter(lastDay)) return false;
         Instant startTime = trigger(day, START, zone);
-        if (lead == ADVANCE) return now.isBefore(startTime);
+        if (lead > 0) return now.isBefore(startTime);
         Instant until = end < 0 ? startTime.plusSeconds(30 * 60L) : timeOn(day, end, zone);
         return now.isBefore(until);
     }

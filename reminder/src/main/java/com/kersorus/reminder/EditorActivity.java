@@ -14,7 +14,6 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -89,7 +88,7 @@ public final class EditorActivity extends Screen {
         LinearLayout bar = row();
         pad(bar, 8, 4);
         bar.addView(iconButton(R.drawable.ic_previous, "Назад", this::finish), dp(48), dp(48));
-        bar.addView(text(id == 0 ? "Новое событие" : "Изменить событие", 24, INK, "serif"), weight());
+        bar.addView(text(id == 0 ? "Новое событие" : "Изменить событие", 24, ink, "serif"), weight());
         root.addView(bar);
 
         LinearLayout center = column();
@@ -101,46 +100,49 @@ public final class EditorActivity extends Screen {
         center.addView(form, wide ? dp(560) : FILL, WRAP);
         root.addView(scroll(center), new LinearLayout.LayoutParams(FILL, 0, 1));
 
-        label(form, "Название");
+        LinearLayout group = section(form, null);
+        TextView nameLabel = label(group, "Название");
         name = input(title, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        name.setId(View.generateViewId());
+        nameLabel.setLabelFor(name.getId());
         name.setSingleLine(true);
         name.setHint("Например, полить цветы");
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(180)});
-        form.addView(name);
-        label(form, "Дата начала");
-        dateButton = button("", false, () -> new DatePickerDialog(this, (picker, y, m, d) -> {
+        group.addView(name);
+        group = section(form, "Расписание");
+        label(group, "Дата начала");
+        dateButton = pickerButton(() -> new DatePickerDialog(this, (picker, y, m, d) -> {
             first = LocalDate.of(y, m + 1, d);
             datesAndTimes();
         }, first.getYear(), first.getMonthValue() - 1, first.getDayOfMonth()).show());
-        form.addView(dateButton);
-        label(form, "Дата окончания включительно");
-        lastButton = button("", false, this::pickLastDay);
-        form.addView(lastButton);
+        group.addView(dateButton);
+        label(group, "Дата окончания включительно");
+        lastButton = pickerButton(this::pickLastDay);
+        group.addView(lastButton);
 
-        label(form, "Время события");
+        label(group, "Время события");
         LinearLayout times = row();
-        startButton = button("", false, () -> pickTime(true));
-        endButton = button("", false, () -> pickTime(false));
+        startButton = pickerButton(() -> pickTime(true));
+        endButton = pickerButton(() -> pickTime(false));
         times.addView(startButton, weight());
         times.addView(endButton, weight());
-        form.addView(times);
+        group.addView(times);
         CheckBox duration = new CheckBox(this);
         duration.setText("Указать время окончания");
-        duration.setTextColor(INK);
+        duration.setTextColor(ink);
         duration.setTextSize(15);
         duration.setMinHeight(dp(48));
-        duration.setButtonTintList(ColorStateList.valueOf(PLUM));
+        duration.setButtonTintList(ColorStateList.valueOf(accent));
         duration.setChecked(range);
         duration.setOnCheckedChangeListener((box, value) -> {
             range = value;
             datesAndTimes();
         });
-        form.addView(duration);
+        group.addView(duration);
         datesAndTimes();
 
-        label(form, "Повтор");
-        Spinner repeat = choices("Периодичность", MODES, mode);
-        form.addView(repeat);
+        label(group, "Повтор");
+        Spinner repeat = choices(group, "Периодичность", MODES, mode);
         intervalField = column();
         label(intervalField, "Интервал в днях");
         every = input(count, InputType.TYPE_CLASS_NUMBER);
@@ -148,9 +150,9 @@ public final class EditorActivity extends Screen {
         every.setContentDescription("Интервал в днях");
         every.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
         intervalField.addView(every);
-        form.addView(intervalField);
+        group.addView(intervalField);
         weekdaysField = column();
-        form.addView(weekdaysField);
+        group.addView(weekdaysField);
         buildWeekdays();
         updateMode();
         repeat.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -161,26 +163,26 @@ public final class EditorActivity extends Screen {
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
-        colorLabel = label(form, "");
+        group = section(form, "Оформление и детали");
+        colorLabel = label(group, "");
         swatches = column();
-        form.addView(swatches);
+        group.addView(swatches);
         drawColors();
-        form.addView(button("Добавить свой цвет", false, () -> ColorPickerDialog.open(this, color)));
-        label(form, "Приём пищи");
-        meal = choices("Приём пищи", Labels.MEALS, mealChoice);
-        form.addView(meal);
-        label(form, "Заметка");
+        group.addView(button("Добавить свой цвет", false, () -> ColorPickerDialog.open(this, color)));
+        label(group, "Приём пищи");
+        meal = choices(group, "Приём пищи", Labels.MEALS, mealChoice);
+        label(group, "Заметка");
         note = input(details, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         note.setHint("Например, где лежит лейка");
         note.setContentDescription("Заметка");
         note.setMaxLines(5);
         note.setFilters(new InputFilter[]{new InputFilter.LengthFilter(500)});
-        form.addView(note);
+        group.addView(note);
         gap(form, 18);
-        TextView help = text("Напоминания придут за 15 минут и в момент начала.", 14, MUTED, "sans-serif");
+        TextView help = text(ReminderOptions.summary(this), 14, muted, "sans-serif");
         form.addView(help);
-        validation = text("", 15, 0xFFA42832, "sans-serif-medium");
+        validation = text("", 15, errorColor, "sans-serif-medium");
         validation.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         form.addView(validation);
         if (id != 0) {
@@ -192,25 +194,6 @@ public final class EditorActivity extends Screen {
         pad(footer, 16, 8);
         footer.addView(button("Сохранить", true, this::save), wide ? dp(520) : FILL, WRAP);
         root.addView(footer);
-    }
-
-    private TextView label(LinearLayout parent, String value) {
-        gap(parent, 12);
-        TextView label = text(value, 16, INK, "sans-serif-medium");
-        parent.addView(label);
-        gap(parent, 6);
-        return label;
-    }
-
-    private Spinner choices(String description, String[] options, int selected) {
-        Spinner spinner = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, options);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        spinner.setContentDescription(description);
-        spinner.setMinimumHeight(dp(48));
-        spinner.setSelection(selected);
-        return spinner;
     }
 
     private void pickLastDay() {
@@ -242,10 +225,10 @@ public final class EditorActivity extends Screen {
         edit.setInputType(type);
         edit.setText(value);
         edit.setTextSize(17);
-        edit.setTextColor(INK);
-        edit.setHintTextColor(MUTED);
+        edit.setTextColor(ink);
+        edit.setHintTextColor(muted);
         edit.setMinHeight(dp(48));
-        edit.setBackground(shape(WHITE, 12, LINE));
+        outlineField(edit);
         pad(edit, 12, 9);
         return edit;
     }
@@ -304,20 +287,21 @@ public final class EditorActivity extends Screen {
         for (int i = 0; i < weekButtons.length; i++) {
             boolean chosen = (mask & (1 << i)) != 0;
             weekButtons[i].setSelected(chosen);
-            weekButtons[i].setTextColor(chosen ? WHITE : PLUM);
-            touch(weekButtons[i], chosen ? PLUM : PAPER, 15, 0);
+            weekButtons[i].setTextColor(chosen ? onAccent : accent);
+            touch(weekButtons[i], chosen ? accent : paper, 15, 0);
         }
     }
 
     void chooseCustomColor(int choice, String label) {
         CalendarStore.get(this).saveColor(choice, label);
+        CloudSync.changed(this);
         color = choice;
         drawColors();
     }
 
     private void drawColors() {
         swatches.removeAllViews();
-        int formWidth = Math.min(560, getResources().getConfiguration().screenWidthDp) - 40;
+        int formWidth = Math.min(560, getResources().getConfiguration().screenWidthDp) - 72;
         int columns = Math.max(1, Math.min(6, formWidth / 48));
         Map<Integer, String> palette = CalendarStore.get(this).palette();
         LinearLayout line = null;
@@ -337,9 +321,9 @@ public final class EditorActivity extends Screen {
             cell.setSelected(picked);
             cell.setContentDescription(entry.getValue());
             touch(cell, Color.TRANSPARENT, 12, 0);
-            TextView mark = text(picked ? "✓" : "", 20, Color.luminance(choice) > 0.18 ? Color.BLACK : WHITE, "sans-serif-medium");
+            TextView mark = text(picked ? "✓" : "", 20, Color.luminance(choice) > 0.18 ? Color.BLACK : Color.WHITE, "sans-serif-medium");
             mark.setGravity(Gravity.CENTER);
-            mark.setBackground(shape(choice, 20, LINE));
+            mark.setBackground(shape(choice, 20, lineColor));
             cell.addView(mark, dp(32), dp(32));
             cell.setOnClickListener(v -> { color = choice; drawColors(); });
             line.addView(cell, weight());
@@ -384,6 +368,7 @@ public final class EditorActivity extends Screen {
         }
         long saved = CalendarStore.get(this).save(event);
         if (saved == 0) { finish(); return; }
+        CloudSync.changed(this);
         if (id != 0) ReminderReceiver.clearVisible(this, id);
         ReminderReceiver.refreshVisibleTitles(this);
         ReminderReceiver.arm(this);
@@ -405,6 +390,7 @@ public final class EditorActivity extends Screen {
         new AlertDialog.Builder(this).setMessage(message).setNegativeButton("Отмена", null)
                 .setPositiveButton("Удалить", (dialog, which) -> {
                     CalendarStore.get(this).remove(id);
+                    CloudSync.changed(this);
                     ReminderReceiver.clearVisible(this, id);
                     ReminderReceiver.refreshVisibleTitles(this);
                     ReminderReceiver.arm(this);

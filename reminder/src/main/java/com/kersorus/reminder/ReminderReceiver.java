@@ -29,7 +29,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
     static void channel(Context context) {
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Напоминания о событиях",
                 NotificationManager.IMPORTANCE_HIGH);
-        channel.setDescription("За 15 минут и в момент начала события");
+        channel.setDescription("Предварительные напоминания и начало события");
         context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
     }
 
@@ -76,7 +76,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
     }
 
     private static void post(Context context, Event event, LocalDate day, int lead) {
-        if (!notificationsEnabled(context)) return;
+        if (!ReminderOptions.enabled(context) || !notificationsEnabled(context)) return;
         String tag = tag(event.id, day);
         Uri key = Uri.parse("reminder://calendar/" + tag);
         Intent open = new Intent(context, CalendarActivity.class).setData(key)
@@ -84,7 +84,8 @@ public final class ReminderReceiver extends BroadcastReceiver {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Intent done = new Intent(context, ReminderReceiver.class).setAction(DONE).setData(key)
                 .putExtra(EVENT, event.id).putExtra(DAY, day.toEpochDay());
-        String message = (lead == Event.ADVANCE ? "Скоро начало" : "Пора выполнить") + " · " + Labels.timeRange(event);
+        String message = (lead > 0 ? "Скоро начало" : "Пора выполнить") + " · " + Labels.timeRange(event)
+                + (lead > 0 && !day.equals(LocalDate.now()) ? " · " + day.format(Labels.DATE) : "");
         String details = Labels.details(event);
         String full = details.isEmpty() ? message : message + "\n" + details;
         Notification notification = new Notification.Builder(context, CHANNEL)
@@ -105,6 +106,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
 
     static void setDone(Context context, long id, LocalDate day, boolean done) {
         CalendarStore.get(context).setDone(id, day, done);
+        CloudSync.changed(context);
         context.getSystemService(NotificationManager.class).cancel(tag(id, day), 1);
         arm(context);
     }
@@ -117,6 +119,12 @@ public final class ReminderReceiver extends BroadcastReceiver {
                 manager.cancel(notification.getTag(), notification.getId());
             }
         }
+    }
+
+    static void updateOptions(Context context) {
+        CalendarStore.get(context).rebuild(Instant.now(), ZoneId.systemDefault());
+        context.getSystemService(NotificationManager.class).cancelAll();
+        arm(context);
     }
 
     static void refreshVisibleTitles(Context context) {

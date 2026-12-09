@@ -6,6 +6,10 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -19,8 +23,9 @@ import java.util.Set;
 
 final class CalendarStore extends SQLiteOpenHelper {
     private static final String COLUMNS = "id,title,first_day,start_min,end_min,interval_days,weekdays,color,"
-            + "last_day,meal,note,title_order";
+            + "last_day,meal,note,title_order,sync_key";
     private static CalendarStore instance;
+    private final Context context;
 
     static synchronized CalendarStore get(Context context) {
         if (instance == null) instance = new CalendarStore(context.getApplicationContext(), "reminders.db");
@@ -28,7 +33,8 @@ final class CalendarStore extends SQLiteOpenHelper {
     }
 
     CalendarStore(Context context, String filename) {
-        super(context, filename, null, 2);
+        super(context, filename, null, 3);
+        this.context = context.getApplicationContext();
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -40,7 +46,7 @@ final class CalendarStore extends SQLiteOpenHelper {
                 + "first_day INTEGER NOT NULL, start_min INTEGER NOT NULL, end_min INTEGER NOT NULL,"
                 + "interval_days INTEGER NOT NULL, weekdays INTEGER NOT NULL, color INTEGER NOT NULL,"
                 + "last_day INTEGER, meal INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',"
-                + "title_order INTEGER NOT NULL DEFAULT 0)");
+                + "title_order INTEGER NOT NULL DEFAULT 0,sync_key TEXT NOT NULL)");
         db.execSQL("CREATE TABLE progress (event INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,"
                 + "day INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,"
                 + "PRIMARY KEY(event,day))");
@@ -48,6 +54,7 @@ final class CalendarStore extends SQLiteOpenHelper {
                 + "lead INTEGER NOT NULL, due INTEGER NOT NULL, PRIMARY KEY(event,lead))");
         db.execSQL("CREATE INDEX alarms_due ON alarms(due)");
         createPalette(db);
+        CalendarExchange.create(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
@@ -57,6 +64,23 @@ final class CalendarStore extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE events ADD COLUMN note TEXT NOT NULL DEFAULT ''");
             db.execSQL("ALTER TABLE events ADD COLUMN title_order INTEGER NOT NULL DEFAULT 0");
             createPalette(db);
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE events ADD COLUMN sync_key TEXT");
+            CalendarExchange.create(db);
+            List<Event> legacy = readAll(db);
+            legacy.sort(java.util.Comparator.comparingLong(e -> e.id));
+            for (Event e : legacy) {
+                String key = CalendarExchange.newKey(db);
+                db.execSQL("UPDATE events SET sync_key=? WHERE id=?", new Object[]{key, e.id});
+                CalendarExchange.record(db, CalendarExchange.EVENT, key, 0, CalendarExchange.eventData(e));
+            }
+            try (Cursor c = db.rawQuery("SELECT sync_key,day FROM events JOIN progress ON event=id WHERE done=1", null)) {
+                while (c.moveToNext()) CalendarExchange.record(db, CalendarExchange.MARK, c.getString(0), c.getLong(1), true);
+            }
+            try (Cursor c = db.rawQuery("SELECT color,name FROM palette", null)) {
+                while (c.moveToNext()) CalendarExchange.record(db, CalendarExchange.COLOR, Labels.hex(c.getInt(0)), 0, c.getString(1));
+            }
             renumberTitles(db);
         }
     }
@@ -86,6 +110,10 @@ final class CalendarStore extends SQLiteOpenHelper {
             String label = name.trim();
             db.execSQL("INSERT OR IGNORE INTO palette(color,name) VALUES(?,?)", new Object[]{color, label});
             if (!label.isEmpty()) db.execSQL("UPDATE palette SET name=? WHERE color=?", new Object[]{label, color});
+            try (Cursor c = db.rawQuery("SELECT name FROM palette WHERE color=?", new String[]{Integer.toString(color)})) {
+                c.moveToFirst();
+                CalendarExchange.record(db, CalendarExchange.COLOR, Labels.hex(color), 0, c.getString(0));
+            }
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -93,9 +121,11 @@ final class CalendarStore extends SQLiteOpenHelper {
     }
 
     private static Event read(Cursor c) {
-        return new Event(c.getLong(0), c.getString(1), LocalDate.ofEpochDay(c.getLong(2)),
+        Event event = new Event(c.getLong(0), c.getString(1), LocalDate.ofEpochDay(c.getLong(2)),
                 c.getInt(3), c.getInt(4), c.getInt(5), c.getInt(6), c.getInt(7),
                 c.isNull(8) ? null : LocalDate.ofEpochDay(c.getLong(8)), c.getInt(9), c.getString(10), c.getInt(11));
+        event.syncKey = c.isNull(12) ? "" : c.getString(12);
+        return event;
     }
 
     List<Event> all() {
@@ -144,7 +174,7 @@ final class CalendarStore extends SQLiteOpenHelper {
     }
 
     private static int phaseBit(int lead) {
-        return lead == Event.ADVANCE ? 1 : 2;
+        return lead > 0 ? 1 : 2;
     }
 
     private boolean alreadyHandled(long id, LocalDate day, int lead) {
@@ -166,8 +196,11 @@ final class CalendarStore extends SQLiteOpenHelper {
     }
 
     private void plan(Event event, Instant now, ZoneId zone) {
-        planPhase(event, Event.ADVANCE, now, zone);
-        planPhase(event, Event.START, now, zone);
+        getWritableDatabase().delete("alarms", "event=?", new String[]{Long.toString(event.id)});
+        if (!ReminderOptions.enabled(context)) return;
+        int advance = ReminderOptions.advance(context);
+        if (advance > 0) planPhase(event, advance, now, zone);
+        if (ReminderOptions.atStart(context)) planPhase(event, Event.START, now, zone);
     }
 
     long save(Event event) {
@@ -175,30 +208,24 @@ final class CalendarStore extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            ContentValues row = new ContentValues();
-            row.put("title", event.title);
-            row.put("first_day", event.firstDay.toEpochDay());
-            row.put("start_min", event.start);
-            row.put("end_min", event.end);
-            row.put("interval_days", event.interval);
-            row.put("weekdays", event.weekdays);
-            row.put("color", event.color);
-            if (event.lastDay == null) row.putNull("last_day");
-            else row.put("last_day", event.lastDay.toEpochDay());
-            row.put("meal", event.meal);
-            row.put("note", event.note);
+            ContentValues row = CalendarExchange.eventValues(event);
             long id = event.id;
+            String key;
             if (id == 0) {
+                key = CalendarExchange.newKey(db);
+                row.put("sync_key", key);
                 id = db.insertOrThrow("events", null, row);
             } else {
                 Event previous = find(id);
                 if (previous == null) return 0;
+                key = previous.syncKey;
                 db.update("events", row, "id=?", new String[]{Long.toString(id)});
                 if (previous.start != event.start) {
                     db.execSQL("UPDATE progress SET sent=0 WHERE event=? AND day>=?",
                             new Object[]{id, LocalDate.now().toEpochDay()});
                 }
             }
+            CalendarExchange.record(db, CalendarExchange.EVENT, key, 0, CalendarExchange.eventData(event));
             renumberTitles(db);
             plan(find(id), Instant.now(), ZoneId.systemDefault());
             db.setTransactionSuccessful();
@@ -212,6 +239,9 @@ final class CalendarStore extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
+            Event original = find(id);
+            if (original == null) return;
+            CalendarExchange.record(db, CalendarExchange.EVENT, original.syncKey, 0, JSONObject.NULL);
             db.delete("events", "id=?", new String[]{Long.toString(id)});
             renumberTitles(db);
             db.setTransactionSuccessful();
@@ -226,12 +256,75 @@ final class CalendarStore extends SQLiteOpenHelper {
         try {
             Event event = find(id);
             if (event == null || !event.occursOn(day)) return;
+            CalendarExchange.record(db, CalendarExchange.MARK, event.syncKey, day.toEpochDay(), done);
             Object[] key = {id, day.toEpochDay()};
             db.execSQL("INSERT OR IGNORE INTO progress(event,day) VALUES(?,?)", key);
             db.execSQL("UPDATE progress SET done=? WHERE event=? AND day=?",
                     new Object[]{done ? 1 : 0, id, key[1]});
             plan(event, Instant.now(), ZoneId.systemDefault());
             db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    byte[] snapshot() {
+        return CalendarExchange.snapshot(getReadableDatabase());
+    }
+
+    private Event byKey(SQLiteDatabase db, String key) {
+        try (Cursor c = db.rawQuery("SELECT " + COLUMNS + " FROM events WHERE sync_key=?", new String[]{key})) {
+            return c.moveToFirst() ? read(c) : null;
+        }
+    }
+
+    // Incoming edits and the associated reminder schedule become visible together.
+    Set<Long> merge(List<JSONArray> rows) throws JSONException {
+        Set<Long> affected = new HashSet<>();
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (JSONArray row : rows) {
+                if (!CalendarExchange.accept(db, row)) continue;
+                String key = row.getString(1);
+                int kind = row.getInt(0);
+                if (kind == CalendarExchange.COLOR) {
+                    int color = android.graphics.Color.parseColor(key);
+                    db.execSQL("INSERT OR REPLACE INTO palette(color,name) VALUES(?,?)", new Object[]{color, row.getString(5)});
+                    continue;
+                }
+                Event old = byKey(db, key);
+                if (old != null) affected.add(old.id);
+                if (kind == CalendarExchange.MARK) {
+                    if (old != null) CalendarExchange.applyMark(db, old.id, row.getLong(2), row.getBoolean(5));
+                } else if (row.isNull(5)) {
+                    db.delete("events", "sync_key=?", new String[]{key});
+                } else {
+                    Event event = CalendarExchange.decodeEvent(row.getJSONArray(5));
+                    ContentValues values = CalendarExchange.eventValues(event);
+                    if (old == null) {
+                        values.put("sync_key", key);
+                        long id = db.insertOrThrow("events", null, values);
+                        affected.add(id);
+                        CalendarExchange.applyMarks(db, key, id);
+                    } else {
+                        db.update("events", values, "sync_key=?", new String[]{key});
+                        if (old.start != event.start) db.execSQL("UPDATE progress SET sent=0 WHERE event=? AND day>=?",
+                                new Object[]{old.id, LocalDate.now().toEpochDay()});
+                    }
+                }
+            }
+            if (!affected.isEmpty()) {
+                renumberTitles(db);
+                Instant now = Instant.now();
+                ZoneId zone = ZoneId.systemDefault();
+                for (long id : affected) {
+                    Event event = find(id);
+                    if (event != null) plan(event, now, zone);
+                }
+            }
+            db.setTransactionSuccessful();
+            return affected;
         } finally {
             db.endTransaction();
         }

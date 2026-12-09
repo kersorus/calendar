@@ -25,6 +25,16 @@ public class EventTest {
         assertNull(e.onOrAfter(FIRST.plusDays(1)));
     }
 
+    @Test public void fullDayLeadUsesTheNextOccurrenceAndExpiresAtStart() {
+        Event event = event(0, 5, 1, 0);
+        Instant early = FIRST.minusDays(1).atTime(0, 5).atZone(UTC).toInstant();
+        assertEquals(FIRST, event.nextAlarmDay(early.minusMillis(1), UTC, 1440, OPEN));
+        assertEquals(FIRST, event.latestAlarmDay(early, UTC, 1440));
+        assertTrue(event.stillRelevant(FIRST, 1440, early.plusSeconds(5), UTC));
+        assertFalse(event.stillRelevant(FIRST, 1440, event.trigger(FIRST, 0, UTC), UTC));
+        assertEquals(FIRST.plusDays(1), event.nextAlarmDay(early, UTC, 1440, OPEN));
+    }
+
     @Test public void intervalUsesCalendarDaysAcrossLeapDayAndMonths() {
         Event e = event(9, 0, 3, 0);
         assertEquals(LocalDate.parse("2028-03-02"), e.onOrAfter(FIRST.plusDays(1)));

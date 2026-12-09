@@ -5,6 +5,7 @@ import android.app.DatePickerDialog;
 import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -33,6 +34,9 @@ public final class CalendarActivity extends Screen {
     private LinearLayout calendar, agenda;
     private List<Event> events;
     private final Runnable midnight = this::refreshDay;
+    private final SharedPreferences.OnSharedPreferenceChangeListener syncListener = (p, key) -> {
+        if ("updated".equals(key) && agenda != null) refresh();
+    };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -63,11 +67,15 @@ public final class CalendarActivity extends Screen {
 
     @Override protected void onResume() {
         super.onResume();
+        CloudSync.state(this).registerOnSharedPreferenceChangeListener(syncListener);
+        CloudSync.schedulePeriodic(this);
+        if (System.currentTimeMillis() - CloudSync.state(this).getLong("last", 0) > 60000) CloudSync.changed(this);
         ReminderReceiver.deliverAndArm(this);
         refreshDay();
     }
 
     @Override protected void onPause() {
+        CloudSync.state(this).unregisterOnSharedPreferenceChangeListener(syncListener);
         root.removeCallbacks(midnight);
         super.onPause();
     }
@@ -92,14 +100,18 @@ public final class CalendarActivity extends Screen {
         pad(bar, 16, 5);
         ImageView mark = new ImageView(this);
         mark.setImageResource(R.drawable.ic_reminder);
-        mark.setColorFilter(PLUM);
-        mark.setBackground(shape(PEACH, 11, 0));
+        mark.setColorFilter(accent);
+        mark.setBackground(shape(peach, 11, 0));
         pad(mark, 6, 6);
-        bar.addView(mark, dp(36), dp(36));
-        gap(bar, 10);
-        bar.addView(text(getString(R.string.app_name), 18, INK, "sans-serif-medium"), weight());
+        if (getResources().getConfiguration().screenWidthDp >= 360 && getResources().getConfiguration().fontScale <= 1.2f) {
+            bar.addView(mark, dp(36), dp(36));
+            gap(bar, 10);
+        }
+        bar.addView(text(getString(R.string.app_name), 18, ink, "sans-serif-medium"), weight());
         gap(bar, 6);
         bar.addView(button("Сегодня", false, () -> select(LocalDate.now())), WRAP, WRAP);
+        bar.addView(iconButton(R.drawable.ic_settings, "Настройки",
+                () -> startActivity(new Intent(this, SettingsActivity.class))), dp(48), dp(48));
         root.addView(bar);
 
         calendar = column();
@@ -146,7 +158,7 @@ public final class CalendarActivity extends Screen {
         if (request != EDIT || result != RESULT_OK || data == null) return;
         selected = intentDay(data, selected);
         refresh();
-        if (data.getBooleanExtra("saved", false) && Build.VERSION.SDK_INT >= 33
+        if (data.getBooleanExtra("saved", false) && ReminderOptions.hasAlerts(this) && Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 && !getPreferences(MODE_PRIVATE).getBoolean("asked", false)) {
             requestNotifications();
@@ -174,15 +186,15 @@ public final class CalendarActivity extends Screen {
 
     private void drawMonth() {
         LinearLayout card = column();
-        card.setBackground(shape(WHITE, 22, LINE));
+        card.setBackground(shape(surface, 22, lineColor));
         pad(card, 6, 10);
         calendar.addView(card);
         LinearLayout heading = row();
         pad(heading, 8, 2);
         LinearLayout title = column();
         pad(title, 4, 2);
-        title.addView(text(String.valueOf(selected.getYear()), 14, MUTED, "sans-serif-medium"));
-        title.addView(text(Labels.month(selected), 32, INK, "serif"));
+        title.addView(text(String.valueOf(selected.getYear()), 14, muted, "sans-serif-medium"));
+        title.addView(text(Labels.month(selected), 32, ink, "serif"));
         touch(title, Color.TRANSPARENT, 8, 0);
         title.setContentDescription("Выбрать дату, " + Labels.month(selected) + " " + selected.getYear());
         title.setOnClickListener(v -> new DatePickerDialog(this,
@@ -197,7 +209,7 @@ public final class CalendarActivity extends Screen {
         gap(card, 10);
         LinearLayout week = row();
         for (String name : Labels.DAYS) {
-            TextView label = text(name, 13, MUTED, "sans-serif-medium");
+            TextView label = text(name, 13, muted, "sans-serif-medium");
             label.setGravity(Gravity.CENTER);
             week.addView(label, weight());
         }
@@ -220,11 +232,11 @@ public final class CalendarActivity extends Screen {
         cell.setMinimumHeight(dp(48));
         touch(cell, Color.TRANSPARENT, 12, 0);
         TextView number = text(Integer.toString(day.getDayOfMonth()), 16,
-                active ? WHITE : day.getMonth() == selected.getMonth() ? INK : MUTED, "sans-serif");
+                active ? onAccent : day.getMonth() == selected.getMonth() ? ink : muted, "sans-serif");
         number.setMinWidth(dp(30));
         number.setMinHeight(dp(30));
         number.setGravity(Gravity.CENTER);
-        if (active || isToday) number.setBackground(shape(active ? PLUM : TINT, 22, isToday ? PLUM : 0));
+        if (active || isToday) number.setBackground(shape(active ? accent : tint, 22, isToday ? accent : 0));
         cell.addView(number, WRAP, WRAP);
         LinearLayout dots = row();
         dots.setGravity(Gravity.CENTER);
@@ -232,7 +244,7 @@ public final class CalendarActivity extends Screen {
         for (int i = 0; i < Math.min(3, scheduled.size()); i++) {
             View dot = new View(this);
             int color = scheduled.get(i).color;
-            dot.setBackground(shape(color, 4, Color.luminance(color) > 0.75 ? MUTED : 0));
+            dot.setBackground(shape(color, 4, Color.luminance(color) > 0.75 ? muted : 0));
             if (i > 0) gap(dots, 2);
             dots.addView(dot, dp(5), dp(5));
         }
@@ -247,24 +259,24 @@ public final class CalendarActivity extends Screen {
     private void drawAgenda() {
         List<Event> items = onDay(selected);
         Set<Long> complete = CalendarStore.get(this).completed(selected);
-        agenda.addView(text(Labels.weekday(selected), 14, PLUM, "sans-serif-medium"));
+        agenda.addView(text(Labels.weekday(selected), 14, accent, "sans-serif-medium"));
         LinearLayout heading = row();
-        heading.addView(text(selected.format(Labels.DATE), 29, INK, "serif"), weight());
+        heading.addView(text(selected.format(Labels.DATE), 29, ink, "serif"), weight());
         if (!items.isEmpty()) {
             int done = 0;
             for (Event event : items) if (complete.contains(event.id)) done++;
-            TextView count = text(done + " из " + items.size(), 14, PLUM, "sans-serif-medium");
+            TextView count = text(done + " из " + items.size(), 14, accent, "sans-serif-medium");
             count.setContentDescription("Выполнено " + count.getText());
-            count.setBackground(shape(TINT, 14, 0));
+            count.setBackground(shape(tint, 14, 0));
             pad(count, 10, 5);
             heading.addView(count);
         }
         agenda.addView(heading);
         gap(agenda, 10);
-        if (!events.isEmpty()) permissionStatus();
+        if (!events.isEmpty() && ReminderOptions.hasAlerts(this)) permissionStatus();
         if (items.isEmpty()) {
-            TextView empty = text("На этот день событий пока нет", 16, MUTED, "sans-serif");
-            empty.setBackground(shape(WHITE, 16, LINE));
+            TextView empty = text("На этот день событий пока нет", 16, muted, "sans-serif");
+            empty.setBackground(shape(surface, 16, lineColor));
             pad(empty, 18, 22);
             agenda.addView(empty);
         }
@@ -276,30 +288,32 @@ public final class CalendarActivity extends Screen {
 
     private View eventCard(Event event, boolean done) {
         LinearLayout card = row();
-        card.setBackground(shape(WHITE, 16, LINE));
+        card.setBackground(shape(surface, 16, lineColor));
         pad(card, 10, 6);
         View stripe = new View(this);
-        stripe.setBackground(shape(event.color, 3, Color.luminance(event.color) > 0.75 ? LINE : 0));
+        stripe.setBackground(shape(event.color, 3, Color.luminance(event.color) > 0.75 ? lineColor : 0));
         card.addView(stripe, dp(4), dp(44));
         LinearLayout details = column();
         touch(details, Color.TRANSPARENT, 10, 0);
         pad(details, 10, 7);
-        details.addView(text(Labels.timeRange(event), 15, Color.luminance(event.color) > 0.18 ? INK : event.color, "sans-serif-medium"));
+        double background = Color.luminance(surface), foreground = Color.luminance(event.color);
+        double contrast = (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
+        details.addView(text(Labels.timeRange(event), 15, contrast >= 4.5 ? event.color : ink, "sans-serif-medium"));
         gap(details, 3);
         String title = event.displayTitle();
-        TextView name = text(title, 19, done ? MUTED : INK, "sans-serif-medium");
+        TextView name = text(title, 19, done ? muted : ink, "sans-serif-medium");
         if (done) name.setPaintFlags(name.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
         details.addView(name);
         if (event.repeats()) {
             gap(details, 3);
             String repeat = Labels.repeat(event);
             if (event.lastDay != null) repeat += " · по " + event.lastDay.format(Labels.FULL_DATE);
-            details.addView(text(repeat, 13, MUTED, "sans-serif"));
+            details.addView(text(repeat, 13, muted, "sans-serif"));
         }
         String extra = Labels.details(event);
         if (!extra.isEmpty()) {
             gap(details, 4);
-            details.addView(text(extra, 15, INK, "sans-serif"));
+            details.addView(text(extra, 15, ink, "sans-serif"));
         }
         details.setContentDescription(title + ", " + Labels.timeRange(event)
                 + (extra.isEmpty() ? "" : ", " + extra) + ", изменить событие");
@@ -307,7 +321,7 @@ public final class CalendarActivity extends Screen {
         card.addView(details, weight());
         CheckBox check = new CheckBox(this);
         check.setContentDescription("Выполнено, " + title);
-        check.setButtonTintList(ColorStateList.valueOf(PLUM));
+        check.setButtonTintList(ColorStateList.valueOf(accent));
         check.setChecked(done);
         check.setOnCheckedChangeListener((box, checked) -> {
             ReminderReceiver.setDone(this, event.id, selected, checked);
@@ -350,9 +364,9 @@ public final class CalendarActivity extends Screen {
 
     private void status(String label, String action, Runnable click) {
         LinearLayout box = column();
-        box.setBackground(shape(PEACH, 14, 0));
+        box.setBackground(shape(peach, 14, 0));
         pad(box, 12, 8);
-        box.addView(text(label, 15, INK, "sans-serif"));
+        box.addView(text(label, 15, ink, "sans-serif"));
         gap(box, 4);
         box.addView(button(action, false, click), WRAP, WRAP);
         agenda.addView(box);

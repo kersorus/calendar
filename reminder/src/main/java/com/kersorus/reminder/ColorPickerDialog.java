@@ -39,13 +39,13 @@ public final class ColorPickerDialog extends DialogFragment {
         LinearLayout form = screen.column();
         form.setFocusableInTouchMode(true);
         screen.pad(form, 20, 8);
-        preview = screen.text("", 18, Screen.INK, "sans-serif-medium");
+        preview = screen.text("", 18, screen.ink, "sans-serif-medium");
         preview.setGravity(Gravity.CENTER);
         preview.setMinHeight(screen.dp(54));
         form.addView(preview);
         for (int i = 0; i < CHANNELS.length; i++) {
             final int shift = (2 - i) * 8;
-            values[i] = screen.text("", 14, Screen.INK, "sans-serif");
+            values[i] = screen.text("", 14, screen.ink, "sans-serif");
             form.addView(values[i]);
             SeekBar slider = new SeekBar(screen);
             slider.setMax(255);
@@ -64,7 +64,7 @@ public final class ColorPickerDialog extends DialogFragment {
                 @Override public void onStopTrackingTouch(SeekBar bar) {}
             });
         }
-        form.addView(screen.text("Код цвета", 14, Screen.INK, "sans-serif-medium"));
+        form.addView(screen.text("Код цвета", 14, screen.ink, "sans-serif-medium"));
         hex = new EditText(screen);
         hex.setSingleLine(true);
         hex.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
@@ -114,7 +114,7 @@ public final class ColorPickerDialog extends DialogFragment {
     }
 
     private void updatePreview() {
-        preview.setBackground(screen.shape(color, 12, Screen.LINE));
+        preview.setBackground(screen.shape(color, 12, screen.lineColor));
         preview.setTextColor(Color.luminance(color) > 0.18 ? Color.BLACK : Color.WHITE);
         preview.setText(Labels.hex(color));
         int[] rgb = {Color.red(color), Color.green(color), Color.blue(color)};

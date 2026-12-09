@@ -22,13 +22,23 @@ jobs:
         with:
           fetch-depth: 0
       - uses: actions/setup-java@v5
+        id: java
         with:
           distribution: temurin
           java-version: "17"
           cache: gradle
+      - name: Reuse existing dependencies when Gradle scripts change
+        if: steps.java.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: /home/runner/.gradle/caches
+          key: reminder-dependencies-${{ runner.os }}-${{ hashFiles('reminder/build.gradle', 'reminder/settings.gradle') }}
+          restore-keys: |
+            setup-java-${{ runner.os }}-x64-gradle-
       - name: Build and verify the signed reminder APK
         env:
           SIGNING_STORE_B64: ${{ secrets.REMINDER_DEBUG_KEYSTORE_B64 }}
+          REMINDER_SUPPORT_URL: ${{ vars.REMINDER_SUPPORT_URL }}
         run: |
           set -euo pipefail
           umask 077
@@ -37,13 +47,22 @@ jobs:
           test -n "$SIGNING_STORE_B64"
           printf %s "$SIGNING_STORE_B64" | base64 --decode > "$keyfile"
           unset SIGNING_STORE_B64
-          ./gradlew -p reminder "-PreminderSigningStore=$keyfile" testDebugUnitTest assembleDebug assembleDebugAndroidTest
+          ./gradlew -p reminder "-PreminderSigningStore=$keyfile" testDebugUnitTest assembleDebug assembleDebugAndroidTest bundleRelease
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs reminder/build/outputs/apk/debug/TvoyaNapominalka-debug.apk |
             grep -Fx 'Signer #1 certificate SHA-256 digest: 82c70cd53b2163ecf37045f356c0259d6639ada2fe6e493006de8f48e2ea781a'
+          mkdir -p "$RUNNER_TEMP/reminder-v11"
+          git archive dd6067c508f31506e0fbe6b5499b9b83ad72b487 reminder | tar -x -C "$RUNNER_TEMP/reminder-v11"
+          ./gradlew -p "$RUNNER_TEMP/reminder-v11/reminder" "-PreminderSigningStore=$keyfile" assembleDebug
       - name: Upload installable APK
         uses: actions/upload-artifact@v7
         with:
           path: reminder/build/outputs/apk/debug/TvoyaNapominalka-debug.apk
+          archive: false
+          if-no-files-found: error
+      - name: Upload unsigned Play bundle
+        uses: actions/upload-artifact@v7
+        with:
+          path: reminder/build/outputs/bundle/release/TvoyaNapominalka-release.aab
           archive: false
           if-no-files-found: error
       - name: Enable emulator acceleration
@@ -56,12 +75,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/reminder-v1"
           git archive fa557a07169944bec4e43824cb30af26996d7337 reminder | tar -x -C "$RUNNER_TEMP/reminder-v1"
           ./gradlew -p "$RUNNER_TEMP/reminder-v1/reminder" assembleDebug
-      - name: Check both notifications, completion and screen layouts on Android 15
+      - name: Check upgrades, sync, notifications and layouts on Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_5
           disable-animations: true
           script: bash reminder/tests/emulator.sh
+      - name: Upload emulator screenshots
+        uses: actions/upload-artifact@v7
+        with:
+          name: reminder-screens
+          path: ${{ runner.temp }}/reminder-screens/*.png
+          if-no-files-found: error

@@ -11,6 +11,11 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Rect;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import org.json.JSONArray;
+import org.json.JSONException;
+import java.io.FileOutputStream;
 import android.os.Build;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
@@ -75,11 +80,14 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         assertNotNull(editor);
         activities.add(editor);
         getInstrumentation().waitForIdleSync();
+        screenshot("editor-" + editor.getResources().getConfiguration().orientation);
         String title = "Полить цветы " + SystemClock.uptimeMillis();
         String note = "Зелёная лейка на балконе";
         LocalDate cutoff = day.plusDays(6);
         runTestOnUiThread(() -> {
             assertFillsWindow(editor);
+            TextView label = (TextView)named(editor, "Название");
+            assertTrue("Labels must be bold", label.getTypeface().isBold());
             EditText name = (EditText) require(editor, view -> view instanceof EditText
                     && "Например, полить цветы".contentEquals(((EditText) view).getHint() == null
                     ? "" : ((EditText) view).getHint()));
@@ -261,6 +269,127 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         } finally {
             context.deleteDatabase(file);
         }
+    }
+
+    public void testSettingsThemeAndNotificationChanges() throws Throwable {
+        LocalDate day = LocalDate.now().plusDays(4);
+        Event event = fixture("Проверка настроек", day.atTime(0, 7).atZone(ZoneId.systemDefault()));
+        CalendarActivity calendar = (CalendarActivity)getInstrumentation().startActivitySync(
+                new Intent(context, CalendarActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        activities.add(calendar);
+        Instrumentation.ActivityMonitor open = getInstrumentation().addMonitor(SettingsActivity.class.getName(), null, false);
+        runTestOnUiThread(() -> require(calendar, v -> "Настройки".contentEquals(description(v))).performClick());
+        SettingsActivity settings = (SettingsActivity)getInstrumentation().waitForMonitorWithTimeout(open, 8000);
+        assertNotNull(settings);
+        activities.add(settings);
+        getInstrumentation().waitForIdleSync();
+        try {
+            runTestOnUiThread(() -> {
+                assertFillsWindow(settings);
+                ((Spinner)require(settings, v -> "Когда предупредить заранее".contentEquals(description(v)))).setSelection(7);
+                named(settings, "В момент начала").performClick();
+            });
+            getInstrumentation().waitForIdleSync();
+            assertEquals(1440, ReminderOptions.advance(context));
+            assertFalse(ReminderOptions.atStart(context));
+            assertEquals(event.trigger(day, 1440, ZoneId.systemDefault()).toEpochMilli(), store.nextAlarm().longValue());
+            runTestOnUiThread(() -> named(settings, "Присылать напоминания").performClick());
+            assertNull(store.nextAlarm());
+            runTestOnUiThread(() -> named(settings, "Присылать напоминания").performClick());
+            getInstrumentation().waitForIdleSync();
+            assertNotNull(store.nextAlarm());
+            Instrumentation.ActivityMonitor themed = getInstrumentation().addMonitor(SettingsActivity.class.getName(), null, false);
+            runTestOnUiThread(() -> ((Spinner)require(settings, v -> "Тема приложения".contentEquals(description(v)))).setSelection(2));
+            SettingsActivity dark = (SettingsActivity)getInstrumentation().waitForMonitorWithTimeout(themed, 8000);
+            assertNotNull(dark);
+            activities.add(dark);
+            getInstrumentation().waitForIdleSync();
+            assertTrue(ReminderOptions.dark(context));
+            assertTrue(Color.luminance(dark.surface) < 0.1);
+            assertTrue(Color.luminance(dark.ink) > 0.65);
+            screenshot("settings-dark");
+            // Verify that the optional sign-in enters Android's account picker and that cancellation is harmless.
+            Intent pickerIntent = android.accounts.AccountManager.newChooseAccountIntent(null, null,
+                    new String[]{"com.google"}, null, null, null, null);
+            Instrumentation.ActivityMonitor picker = getInstrumentation().addMonitor(pickerIntent.getComponent().getClassName(),
+                    new Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true);
+            runTestOnUiThread(() -> named(dark, "Подключить Google Диск").performClick());
+            getInstrumentation().waitForIdleSync();
+            assertEquals(1, picker.getHits());
+            assertTrue(CloudSync.account(context).isEmpty());
+            getInstrumentation().removeMonitor(picker);
+            getInstrumentation().removeMonitor(themed);
+        } finally {
+            getInstrumentation().removeMonitor(open);
+            ReminderOptions.prefs(context).edit().clear().commit();
+            ReminderReceiver.updateOptions(context);
+        }
+    }
+
+    public void testTwoOfflineCalendarsMergeMarksColorsDeletionAndInvalidBackup() throws Exception {
+        try (CalendarStore phone = new CalendarStore(context, null); CalendarStore tablet = new CalendarStore(context, null)) {
+            LocalDate day = LocalDate.now().plusDays(5);
+            long id = phone.save(new Event(0, "Полив", day, 540, -1, 1, 0, Labels.COLORS[0]));
+            phone.saveColor(0xFF84AB99, "Лист");
+            byte[] baseline = phone.snapshot();
+            tablet.merge(CalendarExchange.parse(baseline));
+            long other = tablet.all().get(0).id;
+            tablet.setDone(other, day, true);
+            phone.save(new Event(id, "Полив утром", day, 480, -1, 1, 0, Labels.COLORS[0]));
+            long second = tablet.save(new Event(0, "Витамины", day, 660, -1, 1, 0, Labels.COLORS[1]));
+            byte[] tabletEdits = tablet.snapshot();
+            tablet.merge(CalendarExchange.parse(phone.snapshot()));
+            phone.merge(CalendarExchange.parse(tabletEdits));
+            assertTrue(java.util.Arrays.equals(phone.snapshot(), tablet.snapshot()));
+            assertEquals(2, phone.all().size());
+            assertEquals("Полив утром", tablet.find(other).title);
+            assertTrue(phone.completed(day).contains(id));
+            assertEquals("Лист", tablet.palette().get(0xFF84AB99));
+            tablet.remove(second);
+            tablet.setDone(other, day, false);
+            phone.merge(CalendarExchange.parse(tablet.snapshot()));
+            phone.merge(CalendarExchange.parse(tabletEdits));
+            phone.merge(CalendarExchange.parse(baseline));
+            assertEquals(1, phone.all().size());
+            assertTrue(phone.completed(day).isEmpty());
+            byte[] before = phone.snapshot();
+            org.json.JSONObject bad = new org.json.JSONObject(new String(before, java.nio.charset.StandardCharsets.UTF_8));
+            bad.getJSONArray("records").put(new JSONArray().put(99));
+            try {
+                phone.merge(CalendarExchange.parse(bad.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                fail("Malformed data must be rejected before importing any rows");
+            } catch (JSONException expected) { }
+            assertTrue(java.util.Arrays.equals(before, phone.snapshot()));
+        }
+    }
+
+    public void testReadableRepeatControls() throws Throwable {
+        EditorActivity editor = (EditorActivity)getInstrumentation().startActivitySync(
+                new Intent(context, EditorActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        activities.add(editor);
+        getInstrumentation().waitForIdleSync();
+        Spinner repeat = (Spinner)require(editor, v -> "Периодичность".contentEquals(description(v)));
+        runTestOnUiThread(() -> repeat.setSelection(2));
+        getInstrumentation().waitForIdleSync();
+        runTestOnUiThread(() -> {
+            TextView label = (TextView)named(editor, "Интервал в днях");
+            assertTrue(label.getTypeface().isBold());
+            assertTrue(repeat.getHeight() >= editor.dp(48));
+            View field = require(editor, v -> "Интервал в днях".contentEquals(description(v)));
+            field.requestRectangleOnScreen(new Rect(0, 0, field.getWidth(), field.getHeight()), true);
+            assertTrue(field.getWidth() > 0);
+            assertTrue(named(editor, "Сохранить").getGlobalVisibleRect(new Rect()));
+        });
+        getInstrumentation().waitForIdleSync();
+        screenshot("repeat-" + (editor.getResources().getConfiguration().fontScale > 1.2f ? "large" : "normal"));
+    }
+
+    private void screenshot(String name) throws Exception {
+        Bitmap bitmap = getInstrumentation().getUiAutomation().takeScreenshot();
+        assertNotNull(bitmap);
+        try (FileOutputStream stream = context.openFileOutput("review-" + name + ".png", Context.MODE_PRIVATE)) {
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream));
+        } finally { bitmap.recycle(); }
     }
 
     private Event fixture(String title, ZonedDateTime time) {

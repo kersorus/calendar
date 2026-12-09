@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace "com.kersorus.reminder"
-    compileSdk 35
+    compileSdk 36
 
     signingConfigs {
         debug {
@@ -17,9 +17,17 @@ android {
     defaultConfig {
         applicationId "com.kersorus.reminder"
         minSdk 26
-        targetSdk 35
-        versionCode 2
-        versionName "1.1"
+        targetSdk 36
+        versionCode 3
+        versionName "1.2"
+        def support = providers.environmentVariable("REMINDER_SUPPORT_URL").getOrElse("").trim()
+        if (support) {
+            def uri = new URI(support)
+            if (uri.scheme != "https" || !uri.host || uri.userInfo || support.contains('"')) {
+                throw new GradleException("REMINDER_SUPPORT_URL must be an HTTPS address")
+            }
+        }
+        resValue "string", "support_url", support
         testInstrumentationRunner "android.test.InstrumentationTestRunner"
     }
 
@@ -30,6 +38,7 @@ android {
 }
 
 dependencies {
+    implementation "com.google.android.gms:play-services-auth:22.0.0"
     testImplementation "junit:junit:4.13.2"
     // The device supplies the platform JUnit runner. Only the test APK needs its stubs.
     androidTestCompileOnly fileTree("${android.sdkDirectory}/platforms/android-${android.compileSdk}/optional") {

@@ -18,7 +18,27 @@ check_tests() {
     fi
 }
 
+set_display() {
+    local size=$1 orientation=$2 config
+    adb shell wm size "$size"
+    for ((attempt=0; attempt<20; attempt++)); do
+        config=$(adb shell am get-config)
+        if [[ "$config" == *"-$orientation-"* ]]; then
+            echo "$config"
+            return
+        fi
+        sleep 1
+    done
+    adb shell dumpsys window displays
+    return 1
+}
+
+# Fix the logical display geometry before launching either activity. This also applies
+# while the portrait-only emulator launcher is between instrumentation runs.
+adb shell wm fixed-to-user-rotation enabled
 adb shell wm user-rotation lock 0
-check_tests "OK (2 tests)" -e class "$suite" -e orientation portrait
-adb shell wm user-rotation lock 1
+adb shell wm density 420
+set_display 1080x2160 port
+check_tests "OK (3 tests)" -e class "$suite" -e orientation portrait
+set_display 2160x1080 land
 check_tests "OK (1 test)" -e class "$suite#testCalendarEntryAndPerDateCheckbox" -e orientation landscape

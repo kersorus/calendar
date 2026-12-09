@@ -21,6 +21,8 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.time.LocalDate;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -53,14 +55,14 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         super.tearDown();
     }
 
-    public void testCalendarEntryAndPerDateCheckbox() {
+    public void testCalendarEntryAndPerDateCheckbox() throws Throwable {
         LocalDate day = LocalDate.now().plusDays(1);
         CalendarActivity calendar = (CalendarActivity) getInstrumentation().startActivitySync(
                 new Intent(context, CalendarActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         .putExtra(ReminderReceiver.DAY, day.toEpochDay()));
         activities.add(calendar);
         Instrumentation.ActivityMonitor monitor = getInstrumentation().addMonitor(EditorActivity.class.getName(), null, false);
-        getInstrumentation().runOnMainSync(() -> {
+        runTestOnUiThread(() -> {
             assertFillsWindow(calendar);
             View add = named(calendar, "＋  Добавить событие");
             assertTrue(add.getGlobalVisibleRect(new Rect()));
@@ -72,7 +74,7 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         activities.add(editor);
         getInstrumentation().waitForIdleSync();
         String title = "Полить цветы " + SystemClock.uptimeMillis();
-        getInstrumentation().runOnMainSync(() -> {
+        runTestOnUiThread(() -> {
             assertFillsWindow(editor);
             EditText name = (EditText) require(editor, view -> view instanceof EditText
                     && "Например, полить цветы".contentEquals(((EditText) view).getHint() == null
@@ -83,7 +85,7 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
             require(editor, view -> "Хвоя".contentEquals(description(view))).performClick();
         });
         getInstrumentation().waitForIdleSync();
-        getInstrumentation().runOnMainSync(() -> {
+        runTestOnUiThread(() -> {
             ((EditText) require(editor, view -> "Интервал в днях".contentEquals(description(view)))).setText("3");
             named(editor, "Сохранить").performClick();
         });
@@ -95,7 +97,7 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         assertEquals(Labels.COLORS[4], saved.color);
         assertEquals(9 * 60, saved.start);
         assertEquals(10 * 60, saved.end);
-        getInstrumentation().runOnMainSync(() -> {
+        runTestOnUiThread(() -> {
             CheckBox box = (CheckBox) require(calendar, view -> view instanceof CheckBox
                     && ("Выполнено, " + title).contentEquals(description(view)));
             assertFalse(box.isChecked());
@@ -104,7 +106,7 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         assertTrue(store.completed(day).contains(saved.id));
         assertTrue(saved.occursOn(day.plusDays(3)));
         assertFalse(store.completed(day.plusDays(3)).contains(saved.id));
-        getInstrumentation().runOnMainSync(() -> {
+        runTestOnUiThread(() -> {
             CheckBox box = (CheckBox) require(calendar, view -> view instanceof CheckBox
                     && ("Выполнено, " + title).contentEquals(description(view)));
             assertTrue(box.isChecked());
@@ -134,6 +136,29 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         assertNotNull(notice(start));
         ReminderReceiver.setDone(context, advance.id, advance.firstDay, false);
         assertEquals(fire.plusMinutes(15).toInstant().toEpochMilli(), store.nextAlarm().longValue());
+    }
+
+    public void testBothPhasesForSameEventAcrossMidnightAndScheduleRebuild() {
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate day = LocalDate.now().plusDays(3);
+        Event event = fixture("Полуночное событие", day.atTime(0, 5).atZone(zone));
+        Instant early = event.trigger(day, Event.ADVANCE, zone);
+        Instant start = event.trigger(day, Event.START, zone);
+        List<Integer> phases = new ArrayList<>();
+        CalendarStore.Delivery delivery = (found, occurrence, lead) -> {
+            assertEquals(event.id, found.id);
+            assertEquals(day, occurrence);
+            phases.add(lead);
+        };
+        store.rebuild(early.minusSeconds(1), zone);
+        assertEquals(early.toEpochMilli(), store.nextAlarm().longValue());
+        store.deliverDue(early, zone, delivery);
+        store.rebuild(early.minusSeconds(1), zone);
+        assertEquals(start.toEpochMilli(), store.nextAlarm().longValue());
+        store.deliverDue(start, zone, delivery);
+        store.deliverDue(start.plusSeconds(1), zone, delivery);
+        assertEquals(java.util.Arrays.asList(Event.ADVANCE, Event.START), phases);
+        assertEquals(event.trigger(day.plusDays(1), Event.ADVANCE, zone).toEpochMilli(), store.nextAlarm().longValue());
     }
 
     private Event fixture(String title, ZonedDateTime time) {

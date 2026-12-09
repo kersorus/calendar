@@ -6,7 +6,16 @@
 
 Приложение хранит события на телефоне. После сохранения первого события разрешите уведомления. Они приходят за 15 минут и в момент начала. Нажатие на уведомление открывает нужный день.
 
-Для локальной сборки выполните `./gradlew -p reminder assembleDebug`. Готовый файл находится в `reminder/build/outputs/apk/debug/TvoyaNapominalka-debug.apk`. В GitHub Actions его публикует workflow «Твоя напоминалка · Android» в артефакте `TvoyaNapominalka-debug`.
+Для локальной сборки выполните `./gradlew -p reminder assembleDebug`. Готовый файл находится в `reminder/build/outputs/apk/debug/TvoyaNapominalka-debug.apk`. В GitHub Actions его публикует workflow «Твоя напоминалка · Android» в артефакте `TvoyaNapominalka-debug.apk`.
+
+<details>
+<summary>Иконка приложения</summary>
+
+[Изображение для адаптивной иконки](reminder/src/main/res/drawable-nodpi/calendar_art.png) создано встроенным ImageGen по этому запросу.
+
+> Square Android launcher icon. A bold little ivory paper calendar with two dark plum binding tabs and one oversized vermilion check mark, on a perfectly solid pale apricot background. Clean screen-printed shapes, crisp silhouette, warm and cheerful. Center the entire mark inside the middle 55% of the square for adaptive masking. No text, numbers, border, outer tile, gradients or cast shadows.
+
+</details>
 
 ## Остальные приложения
 

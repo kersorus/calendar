@@ -2,6 +2,8 @@ package com.kersorus.reminder;
 
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
+import android.app.Dialog;
+import android.app.DialogFragment;
 import android.app.TimePickerDialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -22,15 +24,18 @@ import android.widget.TextView;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.Map;
 
 public final class EditorActivity extends Screen {
     private static final String[] MODES = {"Без повтора", "Каждый день", "Каждые N дней", "По дням недели"};
     private long id;
-    private LocalDate first, openedDay;
+    private LocalDate first, last, openedDay;
     private int start, end, mode, mask, color;
     private boolean range;
-    private EditText name, every;
-    private Button dateButton, startButton, endButton;
+    private EditText name, every, note;
+    private Spinner meal;
+    private Button dateButton, lastButton, startButton, endButton;
     private TextView colorLabel, validation;
     private LinearLayout form, intervalField, weekdaysField, swatches;
     private final Button[] weekButtons = new Button[7];
@@ -42,6 +47,7 @@ public final class EditorActivity extends Screen {
         Event existing = id == 0 ? null : CalendarStore.get(this).find(id);
         if (id != 0 && existing == null) { finish(); return; }
         first = existing == null ? openedDay : existing.firstDay;
+        last = existing == null ? null : existing.lastDay;
         LocalTime now = LocalTime.now();
         int next = Math.min(1439, ((now.getHour() * 60 + now.getMinute() + 30) / 15) * 15);
         start = existing != null ? existing.start : first.equals(LocalDate.now()) ? next : 540;
@@ -52,27 +58,34 @@ public final class EditorActivity extends Screen {
         mask = mode == 3 ? existing.weekdays : Event.dayBit(first);
         String title = existing == null ? "" : existing.title;
         String count = mode == 2 ? Integer.toString(existing.interval) : "2";
+        int mealChoice = existing == null ? 0 : existing.meal;
+        String details = existing == null ? "" : existing.note;
         if (state != null) {
             first = LocalDate.ofEpochDay(state.getLong("first"));
+            last = state.containsKey("last") ? LocalDate.ofEpochDay(state.getLong("last")) : null;
             start = state.getInt("start"); end = state.getInt("end");
             range = state.getBoolean("range"); mode = state.getInt("mode");
             mask = state.getInt("mask"); color = state.getInt("color");
             title = state.getString("title"); count = state.getString("count");
+            mealChoice = state.getInt("meal"); details = state.getString("note", "");
         }
-        build(title, count);
+        build(title, count, mealChoice, details);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putLong("first", first.toEpochDay());
+        if (last != null) state.putLong("last", last.toEpochDay());
         state.putInt("start", start); state.putInt("end", end);
         state.putBoolean("range", range); state.putInt("mode", mode);
         state.putInt("mask", mask); state.putInt("color", color);
         state.putString("title", name.getText().toString());
         state.putString("count", every.getText().toString());
+        state.putInt("meal", meal.getSelectedItemPosition());
+        state.putString("note", note.getText().toString());
     }
 
-    private void build(String title, String count) {
+    private void build(String title, String count, int mealChoice, String details) {
         LinearLayout bar = row();
         pad(bar, 8, 4);
         bar.addView(iconButton(R.drawable.ic_previous, "Назад", this::finish), dp(48), dp(48));
@@ -100,6 +113,9 @@ public final class EditorActivity extends Screen {
             datesAndTimes();
         }, first.getYear(), first.getMonthValue() - 1, first.getDayOfMonth()).show());
         form.addView(dateButton);
+        label(form, "Дата окончания включительно");
+        lastButton = button("", false, this::pickLastDay);
+        form.addView(lastButton);
 
         label(form, "Время события");
         LinearLayout times = row();
@@ -123,13 +139,7 @@ public final class EditorActivity extends Screen {
         datesAndTimes();
 
         label(form, "Повтор");
-        Spinner repeat = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, MODES);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        repeat.setAdapter(adapter);
-        repeat.setContentDescription("Периодичность");
-        repeat.setMinimumHeight(dp(48));
-        repeat.setSelection(mode);
+        Spinner repeat = choices("Периодичность", MODES, mode);
         form.addView(repeat);
         intervalField = column();
         label(intervalField, "Интервал в днях");
@@ -152,9 +162,21 @@ public final class EditorActivity extends Screen {
         });
 
         colorLabel = label(form, "");
-        swatches = row();
+        swatches = column();
         form.addView(swatches);
         drawColors();
+        form.addView(button("Добавить свой цвет", false, () -> ColorPickerDialog.open(this, color)));
+        label(form, "Приём пищи");
+        meal = choices("Приём пищи", Labels.MEALS, mealChoice);
+        form.addView(meal);
+        label(form, "Заметка");
+        note = input(details, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        note.setHint("Например, где лежит лейка");
+        note.setContentDescription("Заметка");
+        note.setMaxLines(5);
+        note.setFilters(new InputFilter[]{new InputFilter.LengthFilter(500)});
+        form.addView(note);
         gap(form, 18);
         TextView help = text("Напоминания придут за 15 минут и в момент начала.", 14, MUTED, "sans-serif");
         form.addView(help);
@@ -180,6 +202,41 @@ public final class EditorActivity extends Screen {
         return label;
     }
 
+    private Spinner choices(String description, String[] options, int selected) {
+        Spinner spinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, options);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setContentDescription(description);
+        spinner.setMinimumHeight(dp(48));
+        spinner.setSelection(selected);
+        return spinner;
+    }
+
+    private void pickLastDay() {
+        new LastDayPicker().show(getFragmentManager(), "last-day");
+    }
+
+    public static final class LastDayPicker extends DialogFragment {
+        @Override public Dialog onCreateDialog(Bundle state) {
+            return ((EditorActivity) getActivity()).lastDayPicker();
+        }
+    }
+
+    private DatePickerDialog lastDayPicker() {
+        LocalDate initial = last == null || last.isBefore(first) ? first : last;
+        DatePickerDialog picker = new DatePickerDialog(this, (v, y, m, d) -> {
+            last = LocalDate.of(y, m + 1, d);
+            datesAndTimes();
+        }, initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth());
+        picker.getDatePicker().setMinDate(first.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        picker.setButton(AlertDialog.BUTTON_NEUTRAL, "Без окончания", (dialog, which) -> {
+            last = null;
+            datesAndTimes();
+        });
+        return picker;
+    }
+
     private EditText input(String value, int type) {
         EditText edit = new EditText(this);
         edit.setInputType(type);
@@ -195,6 +252,8 @@ public final class EditorActivity extends Screen {
 
     private void datesAndTimes() {
         dateButton.setText(first.format(Labels.FULL_DATE));
+        lastButton.setText(last == null ? "Без окончания" : last.format(Labels.FULL_DATE));
+        lastButton.setContentDescription("Дата окончания, " + lastButton.getText());
         startButton.setText((range ? "С " : "") + Labels.time(start));
         startButton.setContentDescription("Время начала, " + Labels.time(start));
         endButton.setText("До " + Labels.time(end));
@@ -250,24 +309,40 @@ public final class EditorActivity extends Screen {
         }
     }
 
+    void chooseCustomColor(int choice, String label) {
+        CalendarStore.get(this).saveColor(choice, label);
+        color = choice;
+        drawColors();
+    }
+
     private void drawColors() {
         swatches.removeAllViews();
-        for (int i = 0; i < Labels.COLORS.length; i++) {
-            int choice = Labels.COLORS[i];
+        int formWidth = Math.min(560, getResources().getConfiguration().screenWidthDp) - 40;
+        int columns = Math.max(1, Math.min(6, formWidth / 48));
+        Map<Integer, String> palette = CalendarStore.get(this).palette();
+        LinearLayout line = null;
+        int index = 0;
+        for (Map.Entry<Integer, String> entry : palette.entrySet()) {
+            if (index++ % columns == 0) {
+                line = row();
+                line.setWeightSum(columns);
+                swatches.addView(line);
+            }
+            int choice = entry.getKey();
             boolean picked = color == choice;
-            if (picked) colorLabel.setText("Цвет · " + Labels.COLOR_NAMES[i]);
+            if (picked) colorLabel.setText("Цвет · " + entry.getValue());
             LinearLayout cell = column();
             cell.setGravity(Gravity.CENTER);
             cell.setMinimumHeight(dp(48));
             cell.setSelected(picked);
-            cell.setContentDescription(Labels.COLOR_NAMES[i]);
+            cell.setContentDescription(entry.getValue());
             touch(cell, Color.TRANSPARENT, 12, 0);
-            TextView mark = text(picked ? "✓" : "", 20, WHITE, "sans-serif-medium");
+            TextView mark = text(picked ? "✓" : "", 20, Color.luminance(choice) > 0.18 ? Color.BLACK : WHITE, "sans-serif-medium");
             mark.setGravity(Gravity.CENTER);
-            mark.setBackground(shape(choice, 20, 0));
+            mark.setBackground(shape(choice, 20, LINE));
             cell.addView(mark, dp(32), dp(32));
             cell.setOnClickListener(v -> { color = choice; drawColors(); });
-            swatches.addView(cell, weight());
+            line.addView(cell, weight());
         }
     }
 
@@ -280,6 +355,10 @@ public final class EditorActivity extends Screen {
         }
         if (range && end <= start) {
             error("Выберите время окончания позже начала в тот же день", endButton);
+            return;
+        }
+        if (last != null && last.isBefore(first)) {
+            error("Дата окончания должна быть в день начала или позже", lastButton);
             return;
         }
         int interval = mode == 1 ? 1 : 0;
@@ -297,10 +376,16 @@ public final class EditorActivity extends Screen {
             return;
         }
         Event event = new Event(id, title, first, start, range ? end : -1,
-                interval, mode == 3 ? mask : 0, color);
+                interval, mode == 3 ? mask : 0, color, last, meal.getSelectedItemPosition(),
+                note.getText().toString().trim(), 0);
+        if (event.onOrAfter(first) == null) {
+            error("В выбранный период не попадает ни один отмеченный день недели", lastButton);
+            return;
+        }
         long saved = CalendarStore.get(this).save(event);
         if (saved == 0) { finish(); return; }
         if (id != 0) ReminderReceiver.clearVisible(this, id);
+        ReminderReceiver.refreshVisibleTitles(this);
         ReminderReceiver.arm(this);
         LocalDate day = event.occursOn(openedDay) ? openedDay : event.onOrAfter(first);
         setResult(RESULT_OK, new Intent().putExtra(ReminderReceiver.DAY, day.toEpochDay()).putExtra("saved", true));
@@ -321,6 +406,7 @@ public final class EditorActivity extends Screen {
                 .setPositiveButton("Удалить", (dialog, which) -> {
                     CalendarStore.get(this).remove(id);
                     ReminderReceiver.clearVisible(this, id);
+                    ReminderReceiver.refreshVisibleTitles(this);
                     ReminderReceiver.arm(this);
                     setResult(RESULT_OK, new Intent().putExtra(ReminderReceiver.DAY, openedDay.toEpochDay()));
                     finish();

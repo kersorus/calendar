@@ -14,6 +14,18 @@ final class Labels {
     static final String[] DAYS = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
     static final int[] COLORS = {0xFFBF4C30, 0xFFA72E65, 0xFF7651A4, 0xFF326DA6, 0xFF287966, 0xFF9E6B13};
     static final String[] COLOR_NAMES = {"Терракота", "Малина", "Сирень", "Лазурь", "Хвоя", "Янтарь"};
+    static final String[] MEALS = {"Без привязки", "До еды", "Во время еды", "После еды"};
+
+    static String hex(int color) {
+        return String.format(Locale.ROOT, "#%06X", color & 0xFFFFFF);
+    }
+
+    static String details(Event event) {
+        List<String> lines = new ArrayList<>();
+        if (event.meal > 0 && event.meal < MEALS.length) lines.add(MEALS[event.meal]);
+        if (!event.note.isEmpty()) lines.add(event.note);
+        return String.join("\n", lines);
+    }
 
     static String capital(String value) {
         return value.substring(0, 1).toUpperCase(RU) + value.substring(1);

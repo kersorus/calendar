@@ -11,20 +11,24 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 final class CalendarStore extends SQLiteOpenHelper {
-    private static final String COLUMNS = "id,title,first_day,start_min,end_min,interval_days,weekdays,color";
+    private static final String COLUMNS = "id,title,first_day,start_min,end_min,interval_days,weekdays,color,"
+            + "last_day,meal,note,title_order";
     private static CalendarStore instance;
 
     static synchronized CalendarStore get(Context context) {
-        if (instance == null) instance = new CalendarStore(context.getApplicationContext());
+        if (instance == null) instance = new CalendarStore(context.getApplicationContext(), "reminders.db");
         return instance;
     }
 
-    private CalendarStore(Context context) {
-        super(context, "reminders.db", null, 1);
+    CalendarStore(Context context, String filename) {
+        super(context, filename, null, 2);
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -34,31 +38,93 @@ final class CalendarStore extends SQLiteOpenHelper {
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,"
                 + "first_day INTEGER NOT NULL, start_min INTEGER NOT NULL, end_min INTEGER NOT NULL,"
-                + "interval_days INTEGER NOT NULL, weekdays INTEGER NOT NULL, color INTEGER NOT NULL)");
+                + "interval_days INTEGER NOT NULL, weekdays INTEGER NOT NULL, color INTEGER NOT NULL,"
+                + "last_day INTEGER, meal INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',"
+                + "title_order INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE TABLE progress (event INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,"
                 + "day INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,"
                 + "PRIMARY KEY(event,day))");
         db.execSQL("CREATE TABLE alarms (event INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,"
                 + "lead INTEGER NOT NULL, due INTEGER NOT NULL, PRIMARY KEY(event,lead))");
         db.execSQL("CREATE INDEX alarms_due ON alarms(due)");
+        createPalette(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("Нет миграции с версии " + oldVersion);
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE events ADD COLUMN last_day INTEGER");
+            db.execSQL("ALTER TABLE events ADD COLUMN meal INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE events ADD COLUMN note TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE events ADD COLUMN title_order INTEGER NOT NULL DEFAULT 0");
+            createPalette(db);
+            renumberTitles(db);
+        }
+    }
+
+    private static void createPalette(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE palette (id INTEGER PRIMARY KEY, color INTEGER NOT NULL UNIQUE, name TEXT NOT NULL)");
+    }
+
+    Map<Integer, String> palette() {
+        Map<Integer, String> result = new LinkedHashMap<>();
+        for (int i = 0; i < Labels.COLORS.length; i++) result.put(Labels.COLORS[i], Labels.COLOR_NAMES[i]);
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT color,name FROM palette ORDER BY id", null)) {
+            while (c.moveToNext()) {
+                int color = c.getInt(0);
+                String name = c.getString(1);
+                result.put(color, name.isEmpty() ? Labels.hex(color) : name);
+            }
+        }
+        return result;
+    }
+
+    void saveColor(int color, String name) {
+        for (int preset : Labels.COLORS) if (preset == color) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            String label = name.trim();
+            db.execSQL("INSERT OR IGNORE INTO palette(color,name) VALUES(?,?)", new Object[]{color, label});
+            if (!label.isEmpty()) db.execSQL("UPDATE palette SET name=? WHERE color=?", new Object[]{label, color});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     private static Event read(Cursor c) {
         return new Event(c.getLong(0), c.getString(1), LocalDate.ofEpochDay(c.getLong(2)),
-                c.getInt(3), c.getInt(4), c.getInt(5), c.getInt(6), c.getInt(7));
+                c.getInt(3), c.getInt(4), c.getInt(5), c.getInt(6), c.getInt(7),
+                c.isNull(8) ? null : LocalDate.ofEpochDay(c.getLong(8)), c.getInt(9), c.getString(10), c.getInt(11));
     }
 
     List<Event> all() {
+        return readAll(getReadableDatabase());
+    }
+
+    private static List<Event> readAll(SQLiteDatabase db) {
         List<Event> result = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + COLUMNS
+        try (Cursor c = db.rawQuery("SELECT " + COLUMNS
                 + " FROM events ORDER BY start_min,title,id", null)) {
             while (c.moveToNext()) result.add(read(c));
         }
         return result;
+    }
+
+    private static void renumberTitles(SQLiteDatabase db) {
+        Map<String, List<Event>> groups = new HashMap<>();
+        for (Event event : readAll(db)) {
+            groups.computeIfAbsent(event.titleKey(), key -> new ArrayList<>()).add(event);
+        }
+        for (List<Event> group : groups.values()) {
+            group.sort(Event.CHRONOLOGICAL);
+            for (int i = 0; i < group.size(); i++) {
+                Event event = group.get(i);
+                int order = group.size() == 1 ? 0 : i + 1;
+                if (order != event.titleOrder) db.execSQL("UPDATE events SET title_order=? WHERE id=?",
+                        new Object[]{order, event.id});
+            }
+        }
     }
 
     Event find(long id) {
@@ -105,6 +171,7 @@ final class CalendarStore extends SQLiteOpenHelper {
     }
 
     long save(Event event) {
+        if (event.onOrAfter(event.firstDay) == null) throw new IllegalArgumentException("Пустой период события");
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
@@ -116,6 +183,10 @@ final class CalendarStore extends SQLiteOpenHelper {
             row.put("interval_days", event.interval);
             row.put("weekdays", event.weekdays);
             row.put("color", event.color);
+            if (event.lastDay == null) row.putNull("last_day");
+            else row.put("last_day", event.lastDay.toEpochDay());
+            row.put("meal", event.meal);
+            row.put("note", event.note);
             long id = event.id;
             if (id == 0) {
                 id = db.insertOrThrow("events", null, row);
@@ -128,6 +199,7 @@ final class CalendarStore extends SQLiteOpenHelper {
                             new Object[]{id, LocalDate.now().toEpochDay()});
                 }
             }
+            renumberTitles(db);
             plan(find(id), Instant.now(), ZoneId.systemDefault());
             db.setTransactionSuccessful();
             return id;
@@ -137,7 +209,15 @@ final class CalendarStore extends SQLiteOpenHelper {
     }
 
     void remove(long id) {
-        getWritableDatabase().delete("events", "id=?", new String[]{Long.toString(id)});
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("events", "id=?", new String[]{Long.toString(id)});
+            renumberTitles(db);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     void setDone(long id, LocalDate day, boolean done) {

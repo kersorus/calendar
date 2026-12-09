@@ -1,0 +1,52 @@
+"""Exercise the documented 1.0 transfer on a disposable Android emulator."""
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import transfer_v1 as transfer
+
+
+def main(old_apk, new_apk):
+    adb = transfer.adb
+    package = transfer.PACKAGE
+    if not adb("get-serialno").strip().startswith(b"emulator-") or adb(
+            "shell", "getprop", "ro.hardware").strip() not in (b"ranchu", b"goldfish"):
+        raise RuntimeError("The test requires a disposable emulator")
+    adb("install", "-g", old_apk)
+    transfer.launch()
+    adb("shell", "am", "force-stop", package)
+    with tempfile.TemporaryDirectory() as temp:
+        directory = Path(temp)
+        original = transfer.snapshot(directory)
+        with closing(sqlite3.connect(original)) as db:
+            assert db.execute("PRAGMA user_version").fetchone() == (1,)
+            db.execute("INSERT INTO events VALUES(1,'Полив',20000,600,-1,0,0,-1)")
+            db.execute("INSERT INTO progress VALUES(1,20000,1,3)")
+            db.commit()
+        transfer.app_shell("cd databases && rm -f reminders.db-wal reminders.db-shm reminders.db-journal "
+                           "&& cat > reminders.db", data=original.read_bytes())
+        tool = [sys.executable, transfer.__file__]
+        saved = str(directory / "saved.sqlite")
+        subprocess.run(tool + ["backup", saved], check=True)
+        adb("uninstall", package)
+        adb("install", "-g", new_apk)
+        subprocess.run(tool + ["restore", saved], check=True)
+        second = subprocess.run(tool + ["restore", saved], stderr=subprocess.PIPE)
+        assert second.returncode != 0 and "уже есть данные" in second.stderr.decode()
+        adb("shell", "am", "force-stop", package)
+        migrated = directory / "migrated"
+        migrated.mkdir()
+        with closing(sqlite3.connect(transfer.snapshot(migrated))) as db:
+            assert transfer.inspect(db) == (2, 1, 1)
+            assert db.execute("SELECT title,last_day,meal,note FROM events").fetchone() == ("Полив", None, 0, "")
+            assert db.execute("SELECT day,done,sent FROM progress").fetchone() == (20000, 1, 3)
+    adb("uninstall", package)
+    print("Verified 1.0 backup, signed 1.1 install, restore and per-date completion.")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

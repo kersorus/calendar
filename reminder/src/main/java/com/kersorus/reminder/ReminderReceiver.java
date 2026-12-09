@@ -15,6 +15,8 @@ import android.service.notification.StatusBarNotification;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.Map;
 
 public final class ReminderReceiver extends BroadcastReceiver {
     static final String CHANNEL = "calendar_reminders";
@@ -83,11 +85,14 @@ public final class ReminderReceiver extends BroadcastReceiver {
         Intent done = new Intent(context, ReminderReceiver.class).setAction(DONE).setData(key)
                 .putExtra(EVENT, event.id).putExtra(DAY, day.toEpochDay());
         String message = (lead == Event.ADVANCE ? "Скоро начало" : "Пора выполнить") + " · " + Labels.timeRange(event);
+        String details = Labels.details(event);
+        String full = details.isEmpty() ? message : message + "\n" + details;
         Notification notification = new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_reminder)
                 .setColor(event.color)
-                .setContentTitle(event.title)
-                .setContentText(message)
+                .setContentTitle(event.displayTitle())
+                .setContentText(full.replace('\n', ' '))
+                .setStyle(new Notification.BigTextStyle().bigText(full))
                 .setContentIntent(PendingIntent.getActivity(context, 0, open, FLAGS))
                 .addAction(new Notification.Action.Builder(null, "Выполнено",
                         PendingIntent.getBroadcast(context, 0, done, FLAGS)).build())
@@ -114,6 +119,25 @@ public final class ReminderReceiver extends BroadcastReceiver {
         }
     }
 
+    static void refreshVisibleTitles(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        StatusBarNotification[] active = manager.getActiveNotifications();
+        if (active.length == 0) return;
+        Map<String, String> titles = new HashMap<>();
+        for (Event event : CalendarStore.get(context).all()) titles.put(Long.toString(event.id), event.displayTitle());
+        for (StatusBarNotification item : active) {
+            String[] parts = item.getTag() == null ? new String[0] : item.getTag().split("/");
+            if (parts.length != 3 || !"event".equals(parts[0])) continue;
+            String title = titles.get(parts[1]);
+            Notification previous = item.getNotification();
+            if (title != null && !title.contentEquals(previous.extras.getCharSequence(Notification.EXTRA_TITLE, ""))) {
+                Notification updated = Notification.Builder.recoverBuilder(context, previous)
+                        .setContentTitle(title).setOnlyAlertOnce(true).build();
+                manager.notify(item.getTag(), item.getId(), updated);
+            }
+        }
+    }
+
     @Override public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
         if (DONE.equals(action)) {
@@ -124,6 +148,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
         if (Intent.ACTION_TIME_CHANGED.equals(action) || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
             CalendarStore.get(context).rebuild(Instant.now(), ZoneId.systemDefault());
         }
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) refreshVisibleTitles(context);
         deliverAndArm(context);
     }
 }

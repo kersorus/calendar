@@ -231,7 +231,8 @@ public final class CalendarActivity extends Screen {
         List<Event> scheduled = onDay(day);
         for (int i = 0; i < Math.min(3, scheduled.size()); i++) {
             View dot = new View(this);
-            dot.setBackground(shape(scheduled.get(i).color, 4, 0));
+            int color = scheduled.get(i).color;
+            dot.setBackground(shape(color, 4, Color.luminance(color) > 0.75 ? MUTED : 0));
             if (i > 0) gap(dots, 2);
             dots.addView(dot, dp(5), dp(5));
         }
@@ -278,25 +279,34 @@ public final class CalendarActivity extends Screen {
         card.setBackground(shape(WHITE, 16, LINE));
         pad(card, 10, 6);
         View stripe = new View(this);
-        stripe.setBackground(shape(event.color, 3, 0));
+        stripe.setBackground(shape(event.color, 3, Color.luminance(event.color) > 0.75 ? LINE : 0));
         card.addView(stripe, dp(4), dp(44));
         LinearLayout details = column();
         touch(details, Color.TRANSPARENT, 10, 0);
         pad(details, 10, 7);
-        details.addView(text(Labels.timeRange(event), 15, event.color, "sans-serif-medium"));
+        details.addView(text(Labels.timeRange(event), 15, Color.luminance(event.color) > 0.18 ? INK : event.color, "sans-serif-medium"));
         gap(details, 3);
-        TextView name = text(event.title, 19, done ? MUTED : INK, "sans-serif-medium");
+        String title = event.displayTitle();
+        TextView name = text(title, 19, done ? MUTED : INK, "sans-serif-medium");
         if (done) name.setPaintFlags(name.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
         details.addView(name);
         if (event.repeats()) {
             gap(details, 3);
-            details.addView(text(Labels.repeat(event), 13, MUTED, "sans-serif"));
+            String repeat = Labels.repeat(event);
+            if (event.lastDay != null) repeat += " · по " + event.lastDay.format(Labels.FULL_DATE);
+            details.addView(text(repeat, 13, MUTED, "sans-serif"));
         }
-        details.setContentDescription(event.title + ", " + Labels.timeRange(event) + ", изменить событие");
+        String extra = Labels.details(event);
+        if (!extra.isEmpty()) {
+            gap(details, 4);
+            details.addView(text(extra, 15, INK, "sans-serif"));
+        }
+        details.setContentDescription(title + ", " + Labels.timeRange(event)
+                + (extra.isEmpty() ? "" : ", " + extra) + ", изменить событие");
         details.setOnClickListener(v -> edit(event.id));
         card.addView(details, weight());
         CheckBox check = new CheckBox(this);
-        check.setContentDescription("Выполнено, " + event.title);
+        check.setContentDescription("Выполнено, " + title);
         check.setButtonTintList(ColorStateList.valueOf(PLUM));
         check.setChecked(done);
         check.setOnCheckedChangeListener((box, checked) -> {

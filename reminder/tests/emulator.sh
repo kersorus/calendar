@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs against the disposable Android emulator started by the workflow.
 set -euo pipefail
+python3 reminder/tests/test_transfer.py "$RUNNER_TEMP"/reminder-v1/reminder/build/outputs/apk/debug/*.apk reminder/build/outputs/apk/debug/*.apk
 adb install -r -g reminder/build/outputs/apk/debug/*.apk
 adb install -r -t reminder/build/outputs/apk/androidTest/debug/*.apk
 runner=com.kersorus.reminder.test/android.test.InstrumentationTestRunner
@@ -39,6 +40,6 @@ adb shell wm fixed-to-user-rotation enabled
 adb shell wm user-rotation lock 0
 adb shell wm density 420
 set_display 1080x2160 port
-check_tests "OK (3 tests)" -e class "$suite" -e orientation portrait
+check_tests "OK (5 tests)" -e class "$suite" -e orientation portrait
 set_display 2160x1080 land
 check_tests "OK (1 test)" -e class "$suite#testCalendarEntryAndPerDateCheckbox" -e orientation landscape

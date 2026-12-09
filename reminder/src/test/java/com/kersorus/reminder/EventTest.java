@@ -83,4 +83,28 @@ public class EventTest {
         }
         assertEquals(3, e.trigger(LocalDate.parse("2028-03-26"), Event.START, zone).atZone(zone).getHour());
     }
+
+    @Test public void lastDateIncludesMidnightOccurrenceAndStopsBothAlarmPhases() {
+        LocalDate last = FIRST.plusDays(2);
+        Event e = new Event(1, "Полив", FIRST, 5, -1, 2, 0, 0, last, 0, "", 0);
+        assertTrue(e.occursOn(last));
+        assertFalse(e.occursOn(last.plusDays(2)));
+        for (int lead : new int[]{Event.ADVANCE, Event.START}) {
+            Instant at = e.trigger(last, lead, UTC);
+            assertEquals(last, e.nextAlarmDay(at.minusSeconds(1), UTC, lead, OPEN));
+            assertNull(e.nextAlarmDay(at, UTC, lead, OPEN));
+            assertNull(e.nextAlarmDay(at.minusSeconds(1), UTC, lead, last::equals));
+            assertEquals(last, e.latestAlarmDay(at.plus(Duration.ofDays(10)), UTC, lead));
+            assertFalse(e.stillRelevant(last, lead, at.plus(Duration.ofDays(10)), UTC));
+        }
+    }
+
+    @Test public void cutoffBetweenWeekdaysDoesNotIntroduceAnExtraOccurrence() {
+        Event e = new Event(2, "Дело", FIRST, 540, -1, 0, 2 | 16, 0, FIRST.plusDays(3), 0, "", 0);
+        assertEquals(FIRST.plusDays(1), e.onOrAfter(FIRST));
+        assertNull(e.onOrAfter(FIRST.plusDays(2)));
+        assertEquals(FIRST.plusDays(1), e.latestAlarmDay(Instant.parse("2028-03-20T10:00:00Z"), UTC, Event.START));
+        Event none = new Event(3, "Дело", FIRST, 15, -1, 0, 16, 0, FIRST, 0, "", 0);
+        assertNull(none.onOrAfter(FIRST));
+    }
 }

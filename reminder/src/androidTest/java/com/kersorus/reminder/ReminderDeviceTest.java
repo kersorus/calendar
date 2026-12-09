@@ -1,12 +1,15 @@
 package com.kersorus.reminder;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DatePickerDialog;
 import android.app.Instrumentation;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.SystemClock;
@@ -73,6 +76,8 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         activities.add(editor);
         getInstrumentation().waitForIdleSync();
         String title = "Полить цветы " + SystemClock.uptimeMillis();
+        String note = "Зелёная лейка на балконе";
+        LocalDate cutoff = day.plusDays(6);
         runTestOnUiThread(() -> {
             assertFillsWindow(editor);
             EditText name = (EditText) require(editor, view -> view instanceof EditText
@@ -80,8 +85,30 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
                     ? "" : ((EditText) view).getHint()));
             name.setText(title);
             named(editor, "Указать время окончания").performClick();
-            ((Spinner) require(editor, view -> view instanceof Spinner)).setSelection(2);
-            require(editor, view -> "Хвоя".contentEquals(description(view))).performClick();
+            ((Spinner) require(editor, view -> "Периодичность".contentEquals(description(view)))).setSelection(2);
+            ((Spinner) require(editor, view -> "Приём пищи".contentEquals(description(view)))).setSelection(2);
+            ((EditText) require(editor, view -> "Заметка".contentEquals(description(view)))).setText(note);
+            named(editor, "Без окончания").performClick();
+        });
+        getInstrumentation().waitForIdleSync();
+        runTestOnUiThread(() -> {
+            EditorActivity.LastDayPicker fragment = (EditorActivity.LastDayPicker) editor.getFragmentManager()
+                    .findFragmentByTag("last-day");
+            DatePickerDialog picker = (DatePickerDialog) fragment.getDialog();
+            picker.getDatePicker().updateDate(cutoff.getYear(), cutoff.getMonthValue() - 1, cutoff.getDayOfMonth());
+            picker.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        });
+        getInstrumentation().waitForIdleSync();
+        runTestOnUiThread(() -> named(editor, "Добавить свой цвет").performClick());
+        getInstrumentation().waitForIdleSync();
+        runTestOnUiThread(() -> {
+            ColorPickerDialog fragment = (ColorPickerDialog) editor.getFragmentManager().findFragmentByTag("color-picker");
+            AlertDialog picker = (AlertDialog) fragment.getDialog();
+            View fields = picker.getWindow().getDecorView();
+            ((EditText) search(fields, v -> "Код цвета".contentEquals(description(v)))).setText("#A4D9C1");
+            ((EditText) search(fields, v -> v instanceof EditText
+                    && "Название цвета (необязательно)".equals(String.valueOf(((EditText) v).getHint())))).setText("Шалфей");
+            picker.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         });
         getInstrumentation().waitForIdleSync();
         Instrumentation.ActivityMonitor returning = getInstrumentation().addMonitor(CalendarActivity.class.getName(), null, false);
@@ -97,10 +124,17 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         assertNotNull(saved);
         fixtures.add(saved.id);
         assertEquals(3, saved.interval);
-        assertEquals(Labels.COLORS[4], saved.color);
+        assertEquals(0xFFA4D9C1, saved.color);
+        assertEquals("Шалфей", store.palette().get(saved.color));
+        assertEquals(2, saved.meal);
+        assertEquals(note, saved.note);
+        assertEquals(cutoff, saved.lastDay);
+        assertTrue(saved.occursOn(cutoff));
+        assertFalse(saved.occursOn(cutoff.plusDays(3)));
         assertEquals(9 * 60, saved.start);
         assertEquals(10 * 60, saved.end);
         runTestOnUiThread(() -> {
+            assertNotNull(named(agenda, "Во время еды\n" + note));
             CheckBox box = (CheckBox) require(agenda, view -> view instanceof CheckBox
                     && ("Выполнено, " + title).contentEquals(description(view)));
             assertFalse(box.isChecked());
@@ -123,8 +157,9 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         assertTrue("Android exact-alarm access is required", ReminderReceiver.exactAllowed(context));
         ZonedDateTime fire = ZonedDateTime.now().plusMinutes(1).plusSeconds(5).truncatedTo(ChronoUnit.MINUTES);
         String suffix = Long.toString(SystemClock.uptimeMillis());
-        Event advance = fixture("Скоро " + suffix, fire.plusMinutes(15));
-        Event start = fixture("Начало " + suffix, fire);
+        String title = "Напоминание " + suffix;
+        Event advance = fixture(title, fire.plusMinutes(15));
+        Event start = fixture(title, fire);
         Event checked = fixture("Отмечено " + suffix, fire);
         ReminderReceiver.setDone(context, checked.id, checked.firstDay, true);
         assertEquals(fire.toInstant().toEpochMilli(), store.nextAlarm().longValue());
@@ -132,6 +167,9 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         await(() -> notice(advance) != null && notice(start) != null, 85000);
         assertTrue(notice(advance).extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Скоро начало"));
         assertTrue(notice(start).extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Пора выполнить"));
+        assertEquals(title + " 1", notice(start).extras.getCharSequence(Notification.EXTRA_TITLE).toString());
+        assertEquals(title + " 2", notice(advance).extras.getCharSequence(Notification.EXTRA_TITLE).toString());
+        assertTrue(notice(advance).extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("После еды\nНа кухне"));
         assertNull(notice(checked));
         notice(advance).actions[0].actionIntent.send();
         await(() -> store.completed(advance.firstDay).contains(advance.id) && notice(advance) == null, 5000);
@@ -164,16 +202,77 @@ public class ReminderDeviceTest extends InstrumentationTestCase {
         assertEquals(event.trigger(day.plusDays(1), Event.ADVANCE, zone).toEpochMilli(), store.nextAlarm().longValue());
     }
 
+    public void testRenumberOnCreateEditAndDeleteKeepsOccurrenceHistory() {
+        LocalDate monday = LocalDate.now().plusWeeks(1).with(java.time.DayOfWeek.MONDAY);
+        Event late = fixture("Витамин B12", monday.plusDays(2).atTime(20, 0).atZone(ZoneId.systemDefault()));
+        store.setDone(late.id, late.firstDay, true);
+        Event early = fixture("витамин   b12", monday.plusDays(2).atTime(8, 0).atZone(ZoneId.systemDefault()));
+        // The first Friday is after Wednesday, although the series starts from Monday.
+        long friday = store.save(new Event(0, "Витамин B12", monday, 1, -1, 0, 16, Labels.COLORS[0]));
+        fixtures.add(friday);
+        assertEquals("витамин   b12 1", store.find(early.id).displayTitle());
+        assertEquals("Витамин B12 2", store.find(late.id).displayTitle());
+        assertEquals("Витамин B12 3", store.find(friday).displayTitle());
+        store.save(new Event(late.id, late.title, late.firstDay, early.start, -1, 1, 0, late.color));
+        assertEquals(1, store.find(late.id).titleOrder); // same time, earlier creation
+        assertEquals(2, store.find(early.id).titleOrder);
+        store.save(new Event(early.id, "Другое", early.firstDay, early.start, -1, 1, 0, early.color));
+        assertEquals(0, store.find(early.id).titleOrder);
+        assertEquals(2, store.find(friday).titleOrder);
+        store.remove(friday);
+        assertEquals(late.title, store.find(late.id).displayTitle());
+        assertTrue(store.completed(late.firstDay).contains(late.id));
+    }
+
+    public void testUpgradeFromVersionOneAndPalettePersistence() {
+        String file = "upgrade-" + SystemClock.uptimeMillis() + ".db";
+        long epoch = LocalDate.now().toEpochDay();
+        try {
+            try (SQLiteDatabase old = context.openOrCreateDatabase(file, 0, null)) {
+                old.execSQL("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,"
+                        + "first_day INTEGER NOT NULL,start_min INTEGER NOT NULL,end_min INTEGER NOT NULL,"
+                        + "interval_days INTEGER NOT NULL,weekdays INTEGER NOT NULL,color INTEGER NOT NULL)");
+                old.execSQL("CREATE TABLE progress (event INTEGER,day INTEGER,done INTEGER DEFAULT 0,sent INTEGER DEFAULT 0,PRIMARY KEY(event,day))");
+                old.execSQL("CREATE TABLE alarms (event INTEGER,lead INTEGER,due INTEGER,PRIMARY KEY(event,lead))");
+                old.execSQL("INSERT INTO events VALUES(1,'Полив',?,900,-1,1,0,?), (2,'Полив',?,600,-1,1,0,?)",
+                        new Object[]{epoch, Labels.COLORS[0], epoch, Labels.COLORS[1]});
+                old.execSQL("INSERT INTO progress VALUES(1,?,1,3)", new Object[]{epoch});
+                old.execSQL("INSERT INTO alarms VALUES(1,15,12345)");
+                old.setVersion(1);
+            }
+            try (CalendarStore upgraded = new CalendarStore(context, file)) {
+                Event first = upgraded.find(1);
+                assertNull(first.lastDay);
+                assertEquals(0, first.meal);
+                assertEquals("", first.note);
+                assertEquals("Полив 2", first.displayTitle());
+                assertEquals("Полив 1", upgraded.find(2).displayTitle());
+                assertTrue(upgraded.completed(LocalDate.ofEpochDay(epoch)).contains(1L));
+                assertEquals(12345L, upgraded.nextAlarm().longValue());
+                upgraded.saveColor(0xFFFFFFFE, "Светлый");
+                upgraded.saveColor(0xFFFFFFFE, "");
+                upgraded.saveColor(Labels.COLORS[0], "Другой");
+            }
+            try (CalendarStore reopened = new CalendarStore(context, file)) {
+                assertEquals(7, reopened.palette().size());
+                assertEquals("Светлый", reopened.palette().get(0xFFFFFFFE));
+                assertEquals(Labels.COLOR_NAMES[0], reopened.palette().get(Labels.COLORS[0]));
+            }
+        } finally {
+            context.deleteDatabase(file);
+        }
+    }
+
     private Event fixture(String title, ZonedDateTime time) {
         long id = store.save(new Event(0, title, time.toLocalDate(), time.getHour() * 60 + time.getMinute(),
-                -1, 1, 0, Labels.COLORS[0]));
+                -1, 1, 0, Labels.COLORS[0], null, 3, "На кухне", 0));
         fixtures.add(id);
         return store.find(id);
     }
 
     private Notification notice(Event event) {
         for (StatusBarNotification item : context.getSystemService(NotificationManager.class).getActiveNotifications()) {
-            if (event.title.contentEquals(item.getNotification().extras.getCharSequence(Notification.EXTRA_TITLE, ""))) {
+            if (("event/" + event.id + "/" + event.firstDay.toEpochDay()).equals(item.getTag())) {
                 return item.getNotification();
             }
         }
